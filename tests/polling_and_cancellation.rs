@@ -27,7 +27,6 @@ fn pending_block_on_future_makes_run_future_pending_then_resumes() {
 }
 
 #[test]
-#[ignore]
 fn block_on_polls_pending_future_until_it_is_ready_across_outer_polls() {
     let mut future = Box::pin(stackling_poc::run(|executor| {
         executor.block_on(PendingThenReady::new(3, "done"))
