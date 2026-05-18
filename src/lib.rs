@@ -1,5 +1,6 @@
 use std::alloc::{alloc, dealloc, handle_alloc_error, Layout};
 use std::any::Any;
+use std::cell::RefCell;
 use std::future::Future;
 use std::marker::{PhantomData, PhantomPinned};
 use std::panic::{self, AssertUnwindSafe};
@@ -7,6 +8,8 @@ use std::pin::Pin;
 use std::ptr::NonNull;
 use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
+
+use futures_core::Stream;
 
 const FALLBACK_STACK_SIZE: usize = 64 * 1024;
 const STACK_ALIGNMENT: usize = 4096;
@@ -106,6 +109,48 @@ impl<'stack> VirtualExecutor<'stack> {
                 panic!("VirtualExecutor::block_on cannot suspend without stackling_poc::run");
             }
         }
+    }
+}
+
+pub struct StreamIterator<'executor, 'stack, S> {
+    executor: &'executor RefCell<&'stack mut VirtualExecutor<'stack>>,
+    stream: Pin<Box<S>>,
+}
+
+impl<S> Iterator for StreamIterator<'_, '_, S>
+where
+    S: Stream,
+{
+    type Item = S::Item;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let mut executor = self.executor.borrow_mut();
+        let mut stream = self.stream.as_mut();
+
+        (*executor).block_on(std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)))
+    }
+}
+
+/// Converts a [`Stream`] into an [`Iterator`] driven by a virtual executor.
+///
+/// This is useful when synchronous code running inside [`run`] needs to consume
+/// an async stream one item at a time. The executor is normally wrapped at the
+/// call site with `let executor = RefCell::new(executor);`.
+///
+/// # Panics
+///
+/// The returned iterator's [`Iterator::next`] method panics if the executor
+/// [`RefCell`] is already borrowed when `next` is called.
+pub fn iterator_from_stream<'executor, 'stack, S>(
+    executor: &'executor RefCell<&'stack mut VirtualExecutor<'stack>>,
+    stream: S,
+) -> StreamIterator<'executor, 'stack, S>
+where
+    S: Stream,
+{
+    StreamIterator {
+        executor,
+        stream: Box::pin(stream),
     }
 }
 

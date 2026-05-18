@@ -7,8 +7,10 @@ edition = "2021"
 path = "src/lib.rs"
 
 [dependencies]
+futures-core = "0.3"
 libc = "0.2"
 psm = "0.1.31"
 
 [dev-dependencies]
+futures = "0.3"
 trybuild = "1"
