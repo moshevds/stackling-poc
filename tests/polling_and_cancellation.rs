@@ -13,7 +13,6 @@ use support::{
 };
 
 #[test]
-#[ignore]
 fn pending_block_on_future_makes_run_future_pending_then_resumes() {
     let mut future = Box::pin(stackling_poc::run(|executor| {
         executor.block_on(PendingOnce::new("ready"))

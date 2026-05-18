@@ -1,4 +1,5 @@
 use std::alloc::{alloc, dealloc, handle_alloc_error, Layout};
+use std::arch::global_asm;
 use std::future::Future;
 use std::marker::{PhantomData, PhantomPinned};
 use std::pin::Pin;
@@ -9,13 +10,164 @@ use std::task::{Context, Poll, Waker};
 const DEFAULT_STACK_SIZE: usize = 64 * 1024;
 const STACK_ALIGNMENT: usize = 4096;
 
+#[cfg(not(target_arch = "x86_64"))]
+compile_error!("stackling_poc currently implements context switching for x86_64 only");
+
+#[cfg(target_arch = "x86_64")]
+global_asm!(
+    r#"
+    .text
+    .globl stackling_poc_swap_context
+    .type stackling_poc_swap_context,@function
+stackling_poc_swap_context:
+    mov [rdi], rsp
+    mov [rdi + 8], rbx
+    mov [rdi + 16], rbp
+    mov [rdi + 24], r12
+    mov [rdi + 32], r13
+    mov [rdi + 40], r14
+    mov [rdi + 48], r15
+
+    mov rsp, [rsi]
+    mov rbx, [rsi + 8]
+    mov rbp, [rsi + 16]
+    mov r12, [rsi + 24]
+    mov r13, [rsi + 32]
+    mov r14, [rsi + 40]
+    mov r15, [rsi + 48]
+    ret
+    .size stackling_poc_swap_context, .-stackling_poc_swap_context
+
+    .globl stackling_poc_start_on_stack
+    .type stackling_poc_start_on_stack,@function
+stackling_poc_start_on_stack:
+    mov [rdi], rsp
+    mov [rdi + 8], rbx
+    mov [rdi + 16], rbp
+    mov [rdi + 24], r12
+    mov [rdi + 32], r13
+    mov [rdi + 40], r14
+    mov [rdi + 48], r15
+
+    mov r9, rcx
+    mov rdi, rsi
+    mov rsi, rdx
+    mov rdx, r9
+    mov rcx, r8
+    sub rsp, 8
+    call stackling_poc_replace_stack
+    ud2
+    .size stackling_poc_start_on_stack, .-stackling_poc_start_on_stack
+"#
+);
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct RawContext {
+    rsp: usize,
+    rbx: usize,
+    rbp: usize,
+    r12: usize,
+    r13: usize,
+    r14: usize,
+    r15: usize,
+}
+
+impl RawContext {
+    const fn empty() -> Self {
+        Self {
+            rsp: 0,
+            rbx: 0,
+            rbp: 0,
+            r12: 0,
+            r13: 0,
+            r14: 0,
+            r15: 0,
+        }
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+unsafe extern "C" {
+    fn stackling_poc_swap_context(from: *mut RawContext, to: *const RawContext);
+
+    fn stackling_poc_start_on_stack(
+        caller: *mut RawContext,
+        base: *mut u8,
+        size: usize,
+        entry: unsafe extern "C" fn(*mut ()) -> !,
+        arg: *mut (),
+    );
+}
+
+#[cfg(target_arch = "x86_64")]
+#[no_mangle]
+unsafe extern "C" fn stackling_poc_replace_stack(
+    base: *mut u8,
+    size: usize,
+    entry: unsafe extern "C" fn(*mut ()) -> !,
+    arg: *mut (),
+) -> ! {
+    unsafe {
+        psm::replace_stack(base, size, move || entry(arg));
+    }
+}
+
+struct FiberControl {
+    caller: RawContext,
+    fiber: RawContext,
+    waker: Option<Waker>,
+    started: bool,
+    completed: bool,
+}
+
+impl FiberControl {
+    fn new() -> Self {
+        Self {
+            caller: RawContext::empty(),
+            fiber: RawContext::empty(),
+            waker: None,
+            started: false,
+            completed: false,
+        }
+    }
+
+    fn outer_waker(&self) -> &Waker {
+        self.waker
+            .as_ref()
+            .expect("VirtualExecutor::block_on called outside an active poll")
+    }
+
+    unsafe fn suspend(&mut self) {
+        unsafe {
+            stackling_poc_swap_context(&mut self.fiber, &self.caller);
+        }
+    }
+
+    unsafe fn resume(&mut self) {
+        unsafe {
+            stackling_poc_swap_context(&mut self.caller, &self.fiber);
+        }
+    }
+}
+
 pub struct VirtualExecutor<'stack> {
+    control: Option<NonNull<FiberControl>>,
     _stack: PhantomData<&'stack mut ()>,
 }
 
 impl<'stack> VirtualExecutor<'stack> {
+    #[cfg(test)]
     fn new() -> Self {
         Self {
+            control: None,
+            _stack: PhantomData,
+        }
+    }
+
+    fn on_fiber(control: NonNull<FiberControl>) -> Self {
+        Self {
+            control: Some(control),
             _stack: PhantomData,
         }
     }
@@ -25,12 +177,30 @@ impl<'stack> VirtualExecutor<'stack> {
         Fut: Future,
     {
         let mut future = std::pin::pin!(future);
-        let mut cx = Context::from_waker(Waker::noop());
 
-        match future.as_mut().poll(&mut cx) {
-            Poll::Ready(output) => output,
-            Poll::Pending => {
-                todo!("VirtualExecutor::block_on suspension is not implemented yet")
+        loop {
+            let poll = match self.control {
+                Some(control) => {
+                    let waker = unsafe { control.as_ref().outer_waker().clone() };
+                    let mut cx = Context::from_waker(&waker);
+                    future.as_mut().poll(&mut cx)
+                }
+                None => {
+                    let mut cx = Context::from_waker(Waker::noop());
+                    future.as_mut().poll(&mut cx)
+                }
+            };
+
+            match poll {
+                Poll::Ready(output) => return output,
+                Poll::Pending => match self.control {
+                    Some(mut control) => unsafe {
+                        control.as_mut().suspend();
+                    },
+                    None => panic!(
+                        "VirtualExecutor::block_on cannot suspend without stackling_poc::run"
+                    ),
+                },
             }
         }
     }
@@ -74,6 +244,7 @@ impl StackMemory {
         (base..=base + self.size()).contains(&addr)
     }
 
+    #[cfg(test)]
     fn enter<R>(&self, callback: impl FnOnce() -> R) -> R {
         // Safety: `base` and `size` come from the page-aligned allocation held by this value,
         // and the allocation stays alive for the duration of the stack switch.
@@ -92,7 +263,8 @@ impl Drop for StackMemory {
 struct Run<F, R> {
     f: Option<F>,
     stack: StackMemory,
-    _output: PhantomData<fn() -> R>,
+    control: FiberControl,
+    output: Option<R>,
     _not_send: PhantomData<Rc<()>>,
     _not_unpin: PhantomPinned,
 }
@@ -105,7 +277,8 @@ where
         Self {
             f: Some(f),
             stack: StackMemory::allocate(),
-            _output: PhantomData,
+            control: FiberControl::new(),
+            output: None,
             _not_send: PhantomData,
             _not_unpin: PhantomPinned,
         }
@@ -117,15 +290,69 @@ where
             .expect("stackling_poc::run polled after completion")
     }
 
-    fn run_to_completion(&mut self) -> R {
+    fn run_closure(&mut self) -> R {
         let f = self.take_closure();
-        let stack = &self.stack;
+        let control = NonNull::from(&mut self.control);
+        let mut executor = VirtualExecutor::on_fiber(control);
 
-        stack.enter(|| {
-            let mut executor = VirtualExecutor::new();
-            f(&mut executor)
-        })
+        f(&mut executor)
     }
+
+    fn poll_run(&mut self, cx: &mut Context<'_>) -> Poll<R> {
+        assert!(
+            !self.control.completed,
+            "stackling_poc::run polled after completion"
+        );
+
+        self.control.waker = Some(cx.waker().clone());
+
+        if self.control.started {
+            unsafe {
+                self.control.resume();
+            }
+        } else {
+            self.control.started = true;
+
+            unsafe {
+                stackling_poc_start_on_stack(
+                    &mut self.control.caller,
+                    self.stack.base.as_ptr(),
+                    self.stack.layout.size(),
+                    run_trampoline::<F, R>,
+                    self as *mut Self as *mut (),
+                );
+            }
+        }
+
+        self.control.waker = None;
+
+        if self.control.completed {
+            Poll::Ready(
+                self.output
+                    .take()
+                    .expect("completed stackling_poc::run missing output"),
+            )
+        } else {
+            Poll::Pending
+        }
+    }
+}
+
+unsafe extern "C" fn run_trampoline<F, R>(run: *mut ()) -> !
+where
+    F: for<'stack> FnOnce(&'stack mut VirtualExecutor<'stack>) -> R,
+{
+    let run = unsafe { &mut *run.cast::<Run<F, R>>() };
+
+    let output = run.run_closure();
+    run.output = Some(output);
+    run.control.completed = true;
+
+    unsafe {
+        run.control.suspend();
+    }
+
+    std::process::abort();
 }
 
 impl<F, R> Future for Run<F, R>
@@ -134,9 +361,9 @@ where
 {
     type Output = R;
 
-    fn poll(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Self::Output> {
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let this = unsafe { self.get_unchecked_mut() };
-        Poll::Ready(this.run_to_completion())
+        this.poll_run(cx)
     }
 }
 
