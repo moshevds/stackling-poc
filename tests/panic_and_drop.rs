@@ -147,7 +147,6 @@ fn executor_can_be_reused_after_catching_block_on_panic() {
 }
 
 #[test]
-#[ignore]
 fn stack_locals_are_dropped_when_run_closure_panics_after_suspension() {
     let progress = Rc::new(Cell::new(0));
     let stack_drops = Rc::new(Cell::new(0));
