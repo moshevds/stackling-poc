@@ -14,7 +14,6 @@ thread_local! {
 }
 
 #[test]
-#[ignore]
 fn run_closure_and_block_on_future_execute_on_the_polling_thread() {
     let polling_thread = thread::current().id();
 
