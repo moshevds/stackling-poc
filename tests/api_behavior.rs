@@ -30,7 +30,6 @@ fn run_future_returns_function_output() {
 }
 
 #[test]
-#[ignore]
 fn run_closure_is_lazy_until_the_future_is_polled() {
     let called = Rc::new(Cell::new(false));
 
