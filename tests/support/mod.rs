@@ -76,6 +76,10 @@ impl Drop for DropCounter {
     }
 }
 
+fn take_polled_output<T>(output: &mut Option<T>) -> T {
+    output.take().expect("polled after completion")
+}
+
 pub struct PendingOnce<T> {
     output: Option<T>,
     yielded: bool,
@@ -97,7 +101,7 @@ impl<T> Future for PendingOnce<T> {
         let this = self.get_mut();
 
         if this.yielded {
-            Poll::Ready(this.output.take().expect("polled after completion"))
+            Poll::Ready(take_polled_output(&mut this.output))
         } else {
             this.yielded = true;
             cx.waker().wake_by_ref();
@@ -129,7 +133,7 @@ impl<T> Future for PendingThenReady<T> {
         let this = self.get_mut();
 
         if this.remaining_pending_polls == 0 {
-            Poll::Ready(this.output.take().expect("polled after completion"))
+            Poll::Ready(take_polled_output(&mut this.output))
         } else {
             this.remaining_pending_polls -= 1;
             cx.waker().wake_by_ref();
@@ -230,7 +234,7 @@ impl<T> Future for NotUnpinPendingOnce<T> {
         let this = unsafe { self.get_unchecked_mut() };
 
         if this.yielded {
-            Poll::Ready(this.output.take().expect("polled after completion"))
+            Poll::Ready(take_polled_output(&mut this.output))
         } else {
             this.yielded = true;
             cx.waker().wake_by_ref();
