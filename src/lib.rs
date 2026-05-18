@@ -197,6 +197,11 @@ mod context {
             self.cancelling
         }
 
+        #[cfg(test)]
+        pub(crate) fn has_waker(&self) -> bool {
+            self.waker.is_some()
+        }
+
         pub(crate) fn set_waker(&mut self, waker: &Waker) {
             self.waker = Some(waker.clone());
         }
@@ -624,6 +629,8 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::future::Future;
+    use std::task::{Context, Poll, Waker};
 
     #[test]
     fn stack_memory_allocation_uses_configured_size_and_alignment() {
@@ -672,5 +679,19 @@ mod tests {
         let mut executor = VirtualExecutor::new();
 
         executor.block_on(std::future::pending::<()>());
+    }
+
+    #[test]
+    fn run_poll_clears_outer_waker_after_pending_stack_suspends() {
+        let mut future = Box::pin(Run::new(|executor| {
+            executor.block_on(std::future::pending::<()>());
+        }));
+        let waker = (*Waker::noop()).clone();
+        let mut cx = Context::from_waker(&waker);
+
+        assert!(matches!(future.as_mut().poll(&mut cx), Poll::Pending));
+
+        let run = unsafe { future.as_mut().get_unchecked_mut() };
+        assert!(!run.control.has_waker());
     }
 }
