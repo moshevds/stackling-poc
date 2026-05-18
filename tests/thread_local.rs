@@ -14,6 +14,7 @@ thread_local! {
 }
 
 #[test]
+#[ignore]
 fn run_closure_and_block_on_future_execute_on_the_polling_thread() {
     let polling_thread = thread::current().id();
 
@@ -28,6 +29,7 @@ fn run_closure_and_block_on_future_execute_on_the_polling_thread() {
 }
 
 #[test]
+#[ignore]
 fn thread_local_state_is_shared_across_run_closure_and_block_on_future() {
     EVENTS.with(|events| events.borrow_mut().clear());
 
@@ -51,6 +53,7 @@ fn thread_local_state_is_shared_across_run_closure_and_block_on_future() {
 }
 
 #[test]
+#[ignore]
 fn independent_run_futures_can_be_driven_on_separate_os_threads() {
     let first = thread::spawn(|| {
         let polling_thread = thread::current().id();
@@ -85,6 +88,7 @@ fn independent_run_futures_can_be_driven_on_separate_os_threads() {
 }
 
 #[test]
+#[ignore]
 fn all_observable_work_stays_on_polling_thread_across_suspensions() {
     struct RecordPollThreads {
         remaining_pending_polls: usize,

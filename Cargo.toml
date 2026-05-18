@@ -6,5 +6,8 @@ edition = "2021"
 [lib]
 path = "src/lib.rs"
 
+[dependencies]
+psm = "0.1.31"
+
 [dev-dependencies]
 trybuild = "1"

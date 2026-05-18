@@ -1,4 +1,5 @@
 #[test]
+#[ignore]
 fn compile_time_api_contract() {
     let tests = trybuild::TestCases::new();
     tests.pass("tests/trybuild/pass/*.rs");

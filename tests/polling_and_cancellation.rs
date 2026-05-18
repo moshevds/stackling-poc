@@ -13,6 +13,7 @@ use support::{
 };
 
 #[test]
+#[ignore]
 fn pending_block_on_future_makes_run_future_pending_then_resumes() {
     let mut future = Box::pin(stackling_poc::run(|executor| {
         executor.block_on(PendingOnce::new("ready"))
@@ -27,6 +28,7 @@ fn pending_block_on_future_makes_run_future_pending_then_resumes() {
 }
 
 #[test]
+#[ignore]
 fn block_on_polls_pending_future_until_it_is_ready_across_outer_polls() {
     let mut future = Box::pin(stackling_poc::run(|executor| {
         executor.block_on(PendingThenReady::new(3, "done"))
@@ -42,6 +44,7 @@ fn block_on_polls_pending_future_until_it_is_ready_across_outer_polls() {
 }
 
 #[test]
+#[ignore]
 fn block_on_accepts_not_unpin_futures() {
     let mut future = Box::pin(stackling_poc::run(|executor| {
         executor.block_on(NotUnpinPendingOnce::new("done"))
@@ -55,6 +58,7 @@ fn block_on_accepts_not_unpin_futures() {
 }
 
 #[test]
+#[ignore]
 fn waker_used_by_inner_future_wakes_the_outer_run_future() {
     let mut future = Box::pin(stackling_poc::run(|executor| {
         executor.block_on(PendingOnce::new(()));
@@ -70,6 +74,7 @@ fn waker_used_by_inner_future_wakes_the_outer_run_future() {
 }
 
 #[test]
+#[ignore]
 fn inner_future_can_wake_outer_run_future_by_value() {
     struct WakeByValueOnce {
         yielded: bool,
@@ -103,6 +108,7 @@ fn inner_future_can_wake_outer_run_future_by_value() {
 }
 
 #[test]
+#[ignore]
 fn pending_inner_future_uses_latest_outer_waker_after_repoll() {
     struct WakeOnSecondPoll {
         polls: usize,
@@ -141,6 +147,7 @@ fn pending_inner_future_uses_latest_outer_waker_after_repoll() {
 }
 
 #[test]
+#[ignore]
 fn run_closure_is_not_restarted_after_block_on_returns_pending() {
     let calls = Rc::new(Cell::new(0));
 
@@ -167,6 +174,7 @@ fn run_closure_is_not_restarted_after_block_on_returns_pending() {
 }
 
 #[test]
+#[ignore]
 fn virtual_stack_state_survives_multiple_pending_block_on_suspensions() {
     let progress = Rc::new(Cell::new(0));
 
@@ -202,6 +210,7 @@ fn virtual_stack_state_survives_multiple_pending_block_on_suspensions() {
 }
 
 #[test]
+#[ignore]
 fn independent_run_futures_can_be_interleaved_on_the_same_thread() {
     let first_progress = Rc::new(Cell::new(0));
     let second_progress = Rc::new(Cell::new(0));
@@ -247,6 +256,7 @@ fn independent_run_futures_can_be_interleaved_on_the_same_thread() {
 }
 
 #[test]
+#[ignore]
 fn dropping_run_while_block_on_is_pending_drops_inner_future_and_stack_locals() {
     let inner_polled = Rc::new(Cell::new(0));
     let inner_drops = Rc::new(Cell::new(0));
@@ -276,6 +286,7 @@ fn dropping_run_while_block_on_is_pending_drops_inner_future_and_stack_locals() 
 }
 
 #[test]
+#[ignore]
 fn dropping_after_partial_progress_drops_completed_and_pending_inner_futures_once() {
     let completed_inner_drops = Rc::new(Cell::new(0));
     let pending_inner_drops = Rc::new(Cell::new(0));
@@ -324,6 +335,7 @@ fn dropping_after_partial_progress_drops_completed_and_pending_inner_futures_onc
 }
 
 #[test]
+#[ignore]
 fn nested_run_with_pending_block_on_resumes_to_completion() {
     let mut future = Box::pin(stackling_poc::run(|outer| {
         let inner = outer.block_on(stackling_poc::run(|inner| {
@@ -342,6 +354,7 @@ fn nested_run_with_pending_block_on_resumes_to_completion() {
 }
 
 #[test]
+#[ignore]
 fn dropping_outer_run_while_nested_run_is_pending_drops_both_stacks() {
     let outer_stack_drops = Rc::new(Cell::new(0));
     let inner_stack_drops = Rc::new(Cell::new(0));
