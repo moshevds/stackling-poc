@@ -343,7 +343,6 @@ fn nested_run_with_pending_block_on_resumes_to_completion() {
 }
 
 #[test]
-#[ignore]
 fn dropping_outer_run_while_nested_run_is_pending_drops_both_stacks() {
     let outer_stack_drops = Rc::new(Cell::new(0));
     let inner_stack_drops = Rc::new(Cell::new(0));
