@@ -50,7 +50,6 @@ fn run_closure_is_lazy_until_the_future_is_polled() {
 }
 
 #[test]
-#[ignore]
 fn dropping_run_future_before_poll_drops_captures_without_running_closure() {
     let called = Rc::new(Cell::new(false));
     let capture_drops = Rc::new(Cell::new(0));
