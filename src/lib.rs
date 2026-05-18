@@ -506,9 +506,9 @@ where
     }
 
     fn poll_stack(&mut self, cx: &mut Context<'_>) {
-        self.control.set_waker(cx.waker());
-        self.with_current_control(|run| run.enter_or_resume_stack());
-        self.control.clear_waker();
+        self.with_outer_waker(cx.waker(), |run| {
+            run.with_current_control(|run| run.enter_or_resume_stack())
+        });
     }
 
     fn enter_or_resume_stack(&mut self) {
@@ -532,6 +532,13 @@ where
 }
 
 impl<F, R> Run<F, R> {
+    fn with_outer_waker<T>(&mut self, waker: &Waker, callback: impl FnOnce(&mut Self) -> T) -> T {
+        self.control.set_waker(waker);
+        let result = callback(self);
+        self.control.clear_waker();
+        result
+    }
+
     fn with_current_control<T>(&mut self, callback: impl FnOnce(&mut Self) -> T) -> T {
         let _current = context::set_current_control(&mut self.control);
         callback(self)
