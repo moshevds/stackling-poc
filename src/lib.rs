@@ -324,16 +324,16 @@ impl<'stack> VirtualExecutor<'stack> {
     where
         Fut: Future,
     {
+        let waker = self.current_poll_waker();
+        let mut cx = Context::from_waker(&waker);
+
+        future.as_mut().poll(&mut cx)
+    }
+
+    fn current_poll_waker(&self) -> Waker {
         match context::current_control() {
-            Some(control) => {
-                let waker = unsafe { control.as_ref().outer_waker().clone() };
-                let mut cx = Context::from_waker(&waker);
-                future.as_mut().poll(&mut cx)
-            }
-            None => {
-                let mut cx = Context::from_waker(Waker::noop());
-                future.as_mut().poll(&mut cx)
-            }
+            Some(control) => unsafe { control.as_ref().outer_waker().clone() },
+            None => (*Waker::noop()).clone(),
         }
     }
 
