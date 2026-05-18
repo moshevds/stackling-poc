@@ -320,7 +320,6 @@ pub struct VirtualExecutor<'stack> {
 }
 
 impl<'stack> VirtualExecutor<'stack> {
-    #[cfg(test)]
     fn new() -> Self {
         Self {
             _stack: PhantomData,
@@ -488,9 +487,7 @@ where
 
     fn run_closure(&mut self) -> R {
         let closure = self.take_closure();
-        let mut executor = VirtualExecutor {
-            _stack: PhantomData,
-        };
+        let mut executor = VirtualExecutor::new();
 
         closure(&mut executor)
     }
