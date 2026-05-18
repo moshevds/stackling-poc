@@ -96,7 +96,6 @@ fn block_on_ready_future_returns_its_output() {
 }
 
 #[test]
-#[ignore]
 fn sequential_block_on_calls_resume_the_same_stack_state() {
     let output = drive_to_completion(stackling_poc::run(|executor| {
         let mut values = Vec::new();
