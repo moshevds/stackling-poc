@@ -1,5 +1,4 @@
 use std::alloc::{alloc, dealloc, handle_alloc_error, Layout};
-use std::arch::global_asm;
 use std::future::Future;
 use std::marker::{PhantomData, PhantomPinned};
 use std::pin::Pin;
@@ -10,149 +9,206 @@ use std::task::{Context, Poll, Waker};
 const DEFAULT_STACK_SIZE: usize = 64 * 1024;
 const STACK_ALIGNMENT: usize = 4096;
 
-#[cfg(not(target_arch = "x86_64"))]
-compile_error!("stackling_poc currently implements context switching for x86_64 only");
+mod context {
+    use std::arch::global_asm;
+    use std::task::Waker;
 
-#[cfg(target_arch = "x86_64")]
-global_asm!(
-    r#"
-    .text
-    .globl stackling_poc_swap_context
-    .type stackling_poc_swap_context,@function
-stackling_poc_swap_context:
-    mov [rdi], rsp
-    mov [rdi + 8], rbx
-    mov [rdi + 16], rbp
-    mov [rdi + 24], r12
-    mov [rdi + 32], r13
-    mov [rdi + 40], r14
-    mov [rdi + 48], r15
+    #[cfg(not(target_arch = "x86_64"))]
+    compile_error!("stackling_poc currently implements context switching for x86_64 only");
 
-    mov rsp, [rsi]
-    mov rbx, [rsi + 8]
-    mov rbp, [rsi + 16]
-    mov r12, [rsi + 24]
-    mov r13, [rsi + 32]
-    mov r14, [rsi + 40]
-    mov r15, [rsi + 48]
-    ret
-    .size stackling_poc_swap_context, .-stackling_poc_swap_context
+    #[cfg(target_arch = "x86_64")]
+    global_asm!(
+        r#"
+        .text
+        .globl stackling_poc_swap_context
+        .type stackling_poc_swap_context,@function
+    stackling_poc_swap_context:
+        mov [rdi], rsp
+        mov [rdi + 8], rbx
+        mov [rdi + 16], rbp
+        mov [rdi + 24], r12
+        mov [rdi + 32], r13
+        mov [rdi + 40], r14
+        mov [rdi + 48], r15
 
-    .globl stackling_poc_start_on_stack
-    .type stackling_poc_start_on_stack,@function
-stackling_poc_start_on_stack:
-    mov [rdi], rsp
-    mov [rdi + 8], rbx
-    mov [rdi + 16], rbp
-    mov [rdi + 24], r12
-    mov [rdi + 32], r13
-    mov [rdi + 40], r14
-    mov [rdi + 48], r15
+        mov rsp, [rsi]
+        mov rbx, [rsi + 8]
+        mov rbp, [rsi + 16]
+        mov r12, [rsi + 24]
+        mov r13, [rsi + 32]
+        mov r14, [rsi + 40]
+        mov r15, [rsi + 48]
+        ret
+        .size stackling_poc_swap_context, .-stackling_poc_swap_context
 
-    mov r9, rcx
-    mov rdi, rsi
-    mov rsi, rdx
-    mov rdx, r9
-    mov rcx, r8
-    sub rsp, 8
-    call stackling_poc_replace_stack
-    ud2
-    .size stackling_poc_start_on_stack, .-stackling_poc_start_on_stack
-"#
-);
+        .globl stackling_poc_start_on_stack
+        .type stackling_poc_start_on_stack,@function
+    stackling_poc_start_on_stack:
+        mov [rdi], rsp
+        mov [rdi + 8], rbx
+        mov [rdi + 16], rbp
+        mov [rdi + 24], r12
+        mov [rdi + 32], r13
+        mov [rdi + 40], r14
+        mov [rdi + 48], r15
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct RawContext {
-    rsp: usize,
-    rbx: usize,
-    rbp: usize,
-    r12: usize,
-    r13: usize,
-    r14: usize,
-    r15: usize,
-}
+        mov r9, rcx
+        mov rdi, rsi
+        mov rsi, rdx
+        mov rdx, r9
+        mov rcx, r8
+        sub rsp, 8
+        call stackling_poc_replace_stack
+        ud2
+        .size stackling_poc_start_on_stack, .-stackling_poc_start_on_stack
+    "#
+    );
 
-impl RawContext {
-    const fn empty() -> Self {
-        Self {
-            rsp: 0,
-            rbx: 0,
-            rbp: 0,
-            r12: 0,
-            r13: 0,
-            r14: 0,
-            r15: 0,
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct RawContext {
+        rsp: usize,
+        rbx: usize,
+        rbp: usize,
+        r12: usize,
+        r13: usize,
+        r14: usize,
+        r15: usize,
+    }
+
+    impl RawContext {
+        const fn empty() -> Self {
+            Self {
+                rsp: 0,
+                rbx: 0,
+                rbp: 0,
+                r12: 0,
+                r13: 0,
+                r14: 0,
+                r15: 0,
+            }
         }
     }
-}
 
-#[cfg(target_arch = "x86_64")]
-unsafe extern "C" {
-    fn stackling_poc_swap_context(from: *mut RawContext, to: *const RawContext);
+    #[cfg(target_arch = "x86_64")]
+    unsafe extern "C" {
+        fn stackling_poc_swap_context(from: *mut RawContext, to: *const RawContext);
 
-    fn stackling_poc_start_on_stack(
-        caller: *mut RawContext,
+        fn stackling_poc_start_on_stack(
+            caller: *mut RawContext,
+            base: *mut u8,
+            size: usize,
+            entry: unsafe extern "C" fn(*mut ()) -> !,
+            arg: *mut (),
+        );
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[no_mangle]
+    unsafe extern "C" fn stackling_poc_replace_stack(
         base: *mut u8,
         size: usize,
         entry: unsafe extern "C" fn(*mut ()) -> !,
         arg: *mut (),
-    );
-}
-
-#[cfg(target_arch = "x86_64")]
-#[no_mangle]
-unsafe extern "C" fn stackling_poc_replace_stack(
-    base: *mut u8,
-    size: usize,
-    entry: unsafe extern "C" fn(*mut ()) -> !,
-    arg: *mut (),
-) -> ! {
-    unsafe {
-        psm::replace_stack(base, size, move || entry(arg));
-    }
-}
-
-struct FiberControl {
-    caller: RawContext,
-    fiber: RawContext,
-    waker: Option<Waker>,
-    started: bool,
-    completed: bool,
-}
-
-impl FiberControl {
-    fn new() -> Self {
-        Self {
-            caller: RawContext::empty(),
-            fiber: RawContext::empty(),
-            waker: None,
-            started: false,
-            completed: false,
+    ) -> ! {
+        unsafe {
+            psm::replace_stack(base, size, move || entry(arg));
         }
     }
 
-    fn outer_waker(&self) -> &Waker {
-        self.waker
-            .as_ref()
-            .expect("VirtualExecutor::block_on called outside an active poll")
+    pub(crate) struct FiberControl {
+        caller: RawContext,
+        fiber: RawContext,
+        waker: Option<Waker>,
+        started: bool,
+        completed: bool,
     }
 
-    unsafe fn suspend(&mut self) {
-        unsafe {
-            stackling_poc_swap_context(&mut self.fiber, &self.caller);
+    impl FiberControl {
+        pub(crate) fn new() -> Self {
+            Self {
+                caller: RawContext::empty(),
+                fiber: RawContext::empty(),
+                waker: None,
+                started: false,
+                completed: false,
+            }
+        }
+
+        pub(crate) fn has_started(&self) -> bool {
+            self.started
+        }
+
+        pub(crate) fn has_completed(&self) -> bool {
+            self.completed
+        }
+
+        pub(crate) fn mark_completed(&mut self) {
+            self.completed = true;
+        }
+
+        pub(crate) fn set_waker(&mut self, waker: &Waker) {
+            self.waker = Some(waker.clone());
+        }
+
+        pub(crate) fn clear_waker(&mut self) {
+            self.waker = None;
+        }
+
+        pub(crate) fn outer_waker(&self) -> &Waker {
+            self.waker
+                .as_ref()
+                .expect("VirtualExecutor::block_on called outside an active poll")
+        }
+
+        pub(crate) unsafe fn start_on_stack(
+            &mut self,
+            base: *mut u8,
+            size: usize,
+            entry: unsafe extern "C" fn(*mut ()) -> !,
+            arg: *mut (),
+        ) {
+            self.started = true;
+
+            unsafe {
+                stackling_poc_start_on_stack(&mut self.caller, base, size, entry, arg);
+            }
+        }
+
+        pub(crate) unsafe fn suspend(&mut self) {
+            unsafe {
+                stackling_poc_swap_context(&mut self.fiber, &self.caller);
+            }
+        }
+
+        pub(crate) unsafe fn resume(&mut self) {
+            unsafe {
+                stackling_poc_swap_context(&mut self.caller, &self.fiber);
+            }
         }
     }
 
-    unsafe fn resume(&mut self) {
-        unsafe {
-            stackling_poc_swap_context(&mut self.caller, &self.fiber);
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::mem::{offset_of, size_of};
+
+        #[test]
+        fn raw_context_layout_matches_assembly_offsets() {
+            assert_eq!(offset_of!(RawContext, rsp), 0);
+            assert_eq!(offset_of!(RawContext, rbx), 8);
+            assert_eq!(offset_of!(RawContext, rbp), 16);
+            assert_eq!(offset_of!(RawContext, r12), 24);
+            assert_eq!(offset_of!(RawContext, r13), 32);
+            assert_eq!(offset_of!(RawContext, r14), 40);
+            assert_eq!(offset_of!(RawContext, r15), 48);
+            assert_eq!(size_of::<RawContext>(), 56);
         }
     }
 }
 
 pub struct VirtualExecutor<'stack> {
-    control: Option<NonNull<FiberControl>>,
+    control: Option<NonNull<context::FiberControl>>,
     _stack: PhantomData<&'stack mut ()>,
 }
 
@@ -165,7 +221,7 @@ impl<'stack> VirtualExecutor<'stack> {
         }
     }
 
-    fn on_fiber(control: NonNull<FiberControl>) -> Self {
+    fn on_fiber(control: NonNull<context::FiberControl>) -> Self {
         Self {
             control: Some(control),
             _stack: PhantomData,
@@ -179,28 +235,37 @@ impl<'stack> VirtualExecutor<'stack> {
         let mut future = std::pin::pin!(future);
 
         loop {
-            let poll = match self.control {
-                Some(control) => {
-                    let waker = unsafe { control.as_ref().outer_waker().clone() };
-                    let mut cx = Context::from_waker(&waker);
-                    future.as_mut().poll(&mut cx)
-                }
-                None => {
-                    let mut cx = Context::from_waker(Waker::noop());
-                    future.as_mut().poll(&mut cx)
-                }
-            };
-
-            match poll {
+            match self.poll_once(future.as_mut()) {
                 Poll::Ready(output) => return output,
-                Poll::Pending => match self.control {
-                    Some(mut control) => unsafe {
-                        control.as_mut().suspend();
-                    },
-                    None => panic!(
-                        "VirtualExecutor::block_on cannot suspend without stackling_poc::run"
-                    ),
-                },
+                Poll::Pending => self.suspend_current(),
+            }
+        }
+    }
+
+    fn poll_once<Fut>(&self, mut future: Pin<&mut Fut>) -> Poll<Fut::Output>
+    where
+        Fut: Future,
+    {
+        match self.control {
+            Some(control) => {
+                let waker = unsafe { control.as_ref().outer_waker().clone() };
+                let mut cx = Context::from_waker(&waker);
+                future.as_mut().poll(&mut cx)
+            }
+            None => {
+                let mut cx = Context::from_waker(Waker::noop());
+                future.as_mut().poll(&mut cx)
+            }
+        }
+    }
+
+    fn suspend_current(&mut self) {
+        match self.control {
+            Some(mut control) => unsafe {
+                control.as_mut().suspend();
+            },
+            None => {
+                panic!("VirtualExecutor::block_on cannot suspend without stackling_poc::run");
             }
         }
     }
@@ -263,7 +328,7 @@ impl Drop for StackMemory {
 struct Run<F, R> {
     f: Option<F>,
     stack: StackMemory,
-    control: FiberControl,
+    control: context::FiberControl,
     output: Option<R>,
     _not_send: PhantomData<Rc<()>>,
     _not_unpin: PhantomPinned,
@@ -277,7 +342,7 @@ where
         Self {
             f: Some(f),
             stack: StackMemory::allocate(),
-            control: FiberControl::new(),
+            control: context::FiberControl::new(),
             output: None,
             _not_send: PhantomData,
             _not_unpin: PhantomPinned,
@@ -300,33 +365,32 @@ where
 
     fn poll_run(&mut self, cx: &mut Context<'_>) -> Poll<R> {
         assert!(
-            !self.control.completed,
+            !self.control.has_completed(),
             "stackling_poc::run polled after completion"
         );
 
-        self.control.waker = Some(cx.waker().clone());
+        self.control.set_waker(cx.waker());
 
-        if self.control.started {
+        if self.control.has_started() {
             unsafe {
                 self.control.resume();
             }
         } else {
-            self.control.started = true;
+            let run = self as *mut Self as *mut ();
 
             unsafe {
-                stackling_poc_start_on_stack(
-                    &mut self.control.caller,
+                self.control.start_on_stack(
                     self.stack.base.as_ptr(),
                     self.stack.layout.size(),
                     run_trampoline::<F, R>,
-                    self as *mut Self as *mut (),
+                    run,
                 );
             }
         }
 
-        self.control.waker = None;
+        self.control.clear_waker();
 
-        if self.control.completed {
+        if self.control.has_completed() {
             Poll::Ready(
                 self.output
                     .take()
@@ -346,7 +410,7 @@ where
 
     let output = run.run_closure();
     run.output = Some(output);
-    run.control.completed = true;
+    run.control.mark_completed();
 
     unsafe {
         run.control.suspend();
