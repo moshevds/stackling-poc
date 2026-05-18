@@ -37,6 +37,10 @@ mod context {
         CURRENT_CONTROL.with(|current| NonNull::new(current.get()))
     }
 
+    pub(crate) fn current_waker() -> Option<Waker> {
+        current_control().map(|control| unsafe { control.as_ref().outer_waker().clone() })
+    }
+
     pub(crate) fn set_current_control(control: &mut FiberControl) -> CurrentControlGuard {
         CURRENT_CONTROL.with(|current| {
             let previous = current.replace(control);
@@ -291,6 +295,23 @@ mod context {
 
             assert_eq!(current_control(), None);
         }
+
+        #[test]
+        fn current_waker_clones_active_control_waker() {
+            let waker = (*Waker::noop()).clone();
+            let mut control = FiberControl::new();
+            control.set_waker(&waker);
+
+            assert!(current_waker().is_none());
+
+            {
+                let _guard = set_current_control(&mut control);
+                let current = current_waker().expect("active control missing waker");
+                assert!(current.will_wake(&waker));
+            }
+
+            assert!(current_waker().is_none());
+        }
     }
 }
 
@@ -324,17 +345,14 @@ impl<'stack> VirtualExecutor<'stack> {
     where
         Fut: Future,
     {
-        let waker = self.current_poll_waker();
+        let waker = Self::current_poll_waker();
         let mut cx = Context::from_waker(&waker);
 
         future.as_mut().poll(&mut cx)
     }
 
-    fn current_poll_waker(&self) -> Waker {
-        match context::current_control() {
-            Some(control) => unsafe { control.as_ref().outer_waker().clone() },
-            None => (*Waker::noop()).clone(),
-        }
+    fn current_poll_waker() -> Waker {
+        context::current_waker().unwrap_or_else(|| (*Waker::noop()).clone())
     }
 
     fn suspend_current(&mut self) {
