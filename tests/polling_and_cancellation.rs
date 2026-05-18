@@ -325,7 +325,6 @@ fn dropping_after_partial_progress_drops_completed_and_pending_inner_futures_onc
 }
 
 #[test]
-#[ignore]
 fn nested_run_with_pending_block_on_resumes_to_completion() {
     let mut future = Box::pin(stackling_poc::run(|outer| {
         let inner = outer.block_on(stackling_poc::run(|inner| {
