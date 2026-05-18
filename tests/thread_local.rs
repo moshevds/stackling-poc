@@ -13,6 +13,18 @@ thread_local! {
     static EVENTS: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
 }
 
+fn clear_events() {
+    EVENTS.with(|events| events.borrow_mut().clear());
+}
+
+fn push_event(event: &'static str) {
+    EVENTS.with(|events| events.borrow_mut().push(event));
+}
+
+fn events_snapshot() -> Vec<&'static str> {
+    EVENTS.with(|events| events.borrow().clone())
+}
+
 fn current_thread_id() -> thread::ThreadId {
     thread::current().id()
 }
@@ -46,25 +58,23 @@ fn run_closure_and_block_on_future_execute_on_the_polling_thread() {
 
 #[test]
 fn thread_local_state_is_shared_across_run_closure_and_block_on_future() {
-    EVENTS.with(|events| events.borrow_mut().clear());
+    clear_events();
 
     let output = drive_to_completion(stackling_poc::run(|executor| {
-        EVENTS.with(|events| events.borrow_mut().push("run"));
+        push_event("run");
 
         let snapshot = executor.block_on(async {
-            EVENTS.with(|events| {
-                events.borrow_mut().push("future");
-                events.borrow().clone()
-            })
+            push_event("future");
+            events_snapshot()
         });
 
-        EVENTS.with(|events| events.borrow_mut().push("after"));
+        push_event("after");
 
         snapshot
     }));
 
     assert_eq!(output, vec!["run", "future"]);
-    EVENTS.with(|events| assert_eq!(*events.borrow(), vec!["run", "future", "after"]));
+    assert_eq!(events_snapshot(), vec!["run", "future", "after"]);
 }
 
 #[test]
