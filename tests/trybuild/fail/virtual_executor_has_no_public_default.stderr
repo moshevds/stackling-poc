@@ -1,0 +1,5 @@
+error[E0599]: no function or associated item named `default` found for struct `VirtualExecutor<'stack>` in the current scope
+ --> tests/trybuild/fail/virtual_executor_has_no_public_default.rs:2:53
+  |
+2 |     let _executor = stackling_poc::VirtualExecutor::default();
+  |                                                     ^^^^^^^ function or associated item not found in `VirtualExecutor<'_>`

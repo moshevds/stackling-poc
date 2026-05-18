@@ -1,0 +1,17 @@
+error[E0373]: async block may outlive the current function, but it borrows `value`, which is owned by the current function
+ --> tests/trybuild/fail/stack_local_borrow_cannot_escape.rs:5:27
+  |
+5 |         executor.block_on(async { &value })
+  |                           ^^^^^    ----- `value` is borrowed here
+  |                           |
+  |                           may outlive borrowed value `value`
+  |
+note: async block is returned here
+ --> tests/trybuild/fail/stack_local_borrow_cannot_escape.rs:5:9
+  |
+5 |         executor.block_on(async { &value })
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+help: to force the async block to take ownership of `value` (and any other referenced variables), use the `move` keyword
+  |
+5 |         executor.block_on(async move { &value })
+  |                                 ++++

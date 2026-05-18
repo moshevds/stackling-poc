@@ -1,0 +1,23 @@
+error[E0501]: cannot borrow `*executor` as mutable because previous closure requires unique access
+ --> tests/trybuild/fail/reentrant_executor_borrow.rs:3:9
+  |
+3 |           executor.block_on(async {
+  |           ^        -------- ----- coroutine construction occurs here
+  |           |        |
+  |  _________|        first borrow later used by call
+  | |
+4 | |             executor.block_on(async { 1 })
+  | |             -------- first borrow occurs due to use of `*executor` in coroutine
+5 | |         })
+  | |__________^ second borrow occurs here
+
+error[E0500]: closure requires unique access to `*executor` but it is already borrowed
+ --> tests/trybuild/fail/reentrant_executor_borrow.rs:3:27
+  |
+3 |         executor.block_on(async {
+  |         -------- -------- ^^^^^ coroutine construction occurs here
+  |         |        |
+  |         |        first borrow later used by call
+  |         borrow occurs here
+4 |             executor.block_on(async { 1 })
+  |             -------- second borrow occurs due to use of `*executor` in coroutine

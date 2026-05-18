@@ -1,0 +1,30 @@
+error[E0277]: `PhantomPinned` cannot be unpinned
+ --> tests/trybuild/fail/run_future_is_not_unpin.rs:6:18
+  |
+6 |     assert_unpin(future);
+  |     ------------ ^^^^^^ within `impl Future<Output = {integer}>`, the trait `Unpin` is not implemented for `PhantomPinned`
+  |     |
+  |     required by a bound introduced by this call
+  |
+ ::: src/lib.rs
+  |
+  | pub fn run<F, R>(f: F) -> impl Future<Output = R>
+  |                           ----------------------- within this `impl Future<Output = {integer}>`
+  |
+  = note: consider using the `pin!` macro
+          consider using `Box::pin` if you need to access the pinned value outside of the current scope
+note: required because it appears within the type `stackling_poc::Run<{closure@$DIR/tests/trybuild/fail/run_future_is_not_unpin.rs:4:37: 4:40}, {integer}>`
+ --> src/lib.rs
+  |
+  | struct Run<F, R> {
+  |        ^^^
+note: required because it appears within the type `impl Future<Output = {integer}>`
+ --> src/lib.rs
+  |
+  | pub fn run<F, R>(f: F) -> impl Future<Output = R>
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^
+note: required by a bound in `assert_unpin`
+ --> tests/trybuild/fail/run_future_is_not_unpin.rs:1:20
+  |
+1 | fn assert_unpin<T: Unpin>(_: T) {}
+  |                    ^^^^^ required by this bound in `assert_unpin`
