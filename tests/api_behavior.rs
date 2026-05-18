@@ -198,7 +198,6 @@ fn captures_stack_locals_inner_futures_and_outputs_drop_exactly_once_on_success(
 }
 
 #[test]
-#[ignore]
 fn completed_inner_future_is_dropped_before_block_on_returns_to_closure() {
     struct ReadyWithDrop {
         drops: Rc<Cell<usize>>,
