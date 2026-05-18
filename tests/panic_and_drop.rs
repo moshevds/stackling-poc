@@ -25,7 +25,6 @@ impl Future for PanicOnPoll {
 }
 
 #[test]
-#[ignore]
 fn panic_from_run_closure_propagates_original_payload() {
     let result = panic::catch_unwind(AssertUnwindSafe(|| {
         drive_to_completion(stackling_poc::run(|_| -> usize {
