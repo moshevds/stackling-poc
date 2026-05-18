@@ -48,6 +48,10 @@ fn run_stays_on_current_thread() -> (bool, bool) {
     )
 }
 
+fn assert_threads_are(thread_ids: &[thread::ThreadId], expected: thread::ThreadId) {
+    assert!(thread_ids.iter().all(|thread| *thread == expected));
+}
+
 #[test]
 fn run_closure_and_block_on_future_execute_on_the_polling_thread() {
     let polling_thread = current_thread_id();
@@ -136,9 +140,8 @@ fn all_observable_work_stays_on_polling_thread_across_suspensions() {
         }))
     };
 
-    assert!(output.iter().all(|thread| *thread == polling_thread));
-    assert!(observed_threads
-        .borrow()
-        .iter()
-        .all(|thread| *thread == polling_thread));
+    assert_threads_are(&output, polling_thread);
+
+    let observed_threads = observed_threads.borrow();
+    assert_threads_are(&observed_threads, polling_thread);
 }
