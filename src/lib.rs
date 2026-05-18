@@ -267,6 +267,30 @@ mod context {
             assert!(!control.has_live_stack());
             assert!(!control.is_cancelling());
         }
+
+        #[test]
+        fn current_control_guard_restores_previous_control() {
+            let mut first = FiberControl::new();
+            let mut second = FiberControl::new();
+            let first_ptr = NonNull::from(&mut first);
+            let second_ptr = NonNull::from(&mut second);
+
+            assert_eq!(current_control(), None);
+
+            {
+                let _first_guard = set_current_control(&mut first);
+                assert_eq!(current_control(), Some(first_ptr));
+
+                {
+                    let _second_guard = set_current_control(&mut second);
+                    assert_eq!(current_control(), Some(second_ptr));
+                }
+
+                assert_eq!(current_control(), Some(first_ptr));
+            }
+
+            assert_eq!(current_control(), None);
+        }
     }
 }
 
@@ -457,8 +481,7 @@ where
         );
 
         self.control.set_waker(cx.waker());
-        let _current = context::set_current_control(&mut self.control);
-        self.enter_or_resume_stack();
+        self.with_current_control(|run| run.enter_or_resume_stack());
         self.control.clear_waker();
         self.resume_panic_if_needed();
 
@@ -494,6 +517,11 @@ where
 }
 
 impl<F, R> Run<F, R> {
+    fn with_current_control<T>(&mut self, callback: impl FnOnce(&mut Self) -> T) -> T {
+        let _current = context::set_current_control(&mut self.control);
+        callback(self)
+    }
+
     fn finish_from_stack(&mut self, result: Result<R, PanicPayload>) {
         match result {
             Ok(output) => {
@@ -519,11 +547,9 @@ impl<F, R> Drop for Run<F, R> {
     fn drop(&mut self) {
         if self.control.has_live_stack() {
             self.control.request_cancel();
-            let _current = context::set_current_control(&mut self.control);
-
-            unsafe {
-                self.control.resume();
-            }
+            self.with_current_control(|run| unsafe {
+                run.control.resume();
+            });
 
             self.resume_panic_if_needed();
         }
