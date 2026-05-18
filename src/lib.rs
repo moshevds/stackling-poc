@@ -8,11 +8,47 @@ use std::ptr::NonNull;
 use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
-const DEFAULT_STACK_SIZE: usize = 64 * 1024;
+const FALLBACK_STACK_SIZE: usize = 64 * 1024;
 const STACK_ALIGNMENT: usize = 4096;
 
 fn noop_waker() -> Waker {
     (*Waker::noop()).clone()
+}
+
+fn default_stack_size() -> usize {
+    os_default_stack_size().unwrap_or(FALLBACK_STACK_SIZE)
+}
+
+#[cfg(unix)]
+fn os_default_stack_size() -> Option<usize> {
+    let mut limit = std::mem::MaybeUninit::<libc::rlimit>::uninit();
+
+    let result = unsafe { libc::getrlimit(libc::RLIMIT_STACK, limit.as_mut_ptr()) };
+    if result != 0 {
+        return None;
+    }
+
+    let limit = unsafe { limit.assume_init() };
+    stack_size_from_rlimit(limit.rlim_cur)
+}
+
+#[cfg(not(unix))]
+fn os_default_stack_size() -> Option<usize> {
+    None
+}
+
+#[cfg(unix)]
+fn stack_size_from_rlimit(limit: libc::rlim_t) -> Option<usize> {
+    if limit == libc::RLIM_INFINITY {
+        return None;
+    }
+
+    let size = usize::try_from(limit).ok()?;
+    stack_size_if_layout_compatible(size)
+}
+
+fn stack_size_if_layout_compatible(size: usize) -> Option<usize> {
+    (size > 0 && Layout::from_size_align(size, STACK_ALIGNMENT).is_ok()).then_some(size)
 }
 
 mod context;
@@ -91,7 +127,7 @@ impl StackMemory {
     }
 
     fn layout() -> Layout {
-        Layout::from_size_align(DEFAULT_STACK_SIZE, STACK_ALIGNMENT)
+        Layout::from_size_align(default_stack_size(), STACK_ALIGNMENT)
             .expect("stack layout should be valid")
     }
 
@@ -370,8 +406,43 @@ mod tests {
     fn stack_memory_allocation_uses_configured_size_and_alignment() {
         let stack = StackMemory::allocate();
 
-        assert_eq!(stack.size(), DEFAULT_STACK_SIZE);
+        assert_eq!(stack.size(), default_stack_size());
         assert_eq!(stack.base_addr() % STACK_ALIGNMENT, 0);
+    }
+
+    #[test]
+    fn fallback_stack_size_is_layout_compatible() {
+        assert_eq!(
+            stack_size_if_layout_compatible(FALLBACK_STACK_SIZE),
+            Some(FALLBACK_STACK_SIZE)
+        );
+    }
+
+    #[test]
+    fn zero_stack_size_is_not_layout_compatible() {
+        assert_eq!(stack_size_if_layout_compatible(0), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn finite_rlimit_stack_size_is_used() {
+        let limit = (FALLBACK_STACK_SIZE * 2) as libc::rlim_t;
+
+        assert_eq!(stack_size_from_rlimit(limit), Some(FALLBACK_STACK_SIZE * 2));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unlimited_rlimit_stack_size_uses_fallback() {
+        assert_eq!(stack_size_from_rlimit(libc::RLIM_INFINITY), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn default_stack_size_uses_finite_rlimit_stack_when_available() {
+        if let Some(os_stack_size) = os_default_stack_size() {
+            assert_eq!(default_stack_size(), os_stack_size);
+        }
     }
 
     #[test]
