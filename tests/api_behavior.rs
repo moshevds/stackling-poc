@@ -70,7 +70,6 @@ fn dropping_run_future_before_poll_drops_captures_without_running_closure() {
 }
 
 #[test]
-#[ignore]
 fn run_accepts_fn_once_and_invokes_it_exactly_once() {
     let calls = Rc::new(Cell::new(0));
     let token = String::from("move-only input");
