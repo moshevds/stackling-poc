@@ -55,7 +55,6 @@ fn block_on_accepts_not_unpin_futures() {
 }
 
 #[test]
-#[ignore]
 fn waker_used_by_inner_future_wakes_the_outer_run_future() {
     let mut future = Box::pin(stackling_poc::run(|executor| {
         executor.block_on(PendingOnce::new(()));
