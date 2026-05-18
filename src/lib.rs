@@ -666,6 +666,23 @@ mod tests {
     }
 
     #[test]
+    fn panic_slot_stores_and_takes_payload_once() {
+        let mut slot = PanicSlot::empty();
+        assert!(slot.take().is_none());
+
+        slot.store(Box::new("panic payload"));
+
+        let payload = slot.take().expect("missing panic payload");
+        assert_eq!(
+            *payload
+                .downcast::<&'static str>()
+                .expect("wrong panic payload type"),
+            "panic payload"
+        );
+        assert!(slot.take().is_none());
+    }
+
+    #[test]
     fn block_on_polls_ready_future_to_completion() {
         let mut executor = VirtualExecutor::new();
 
