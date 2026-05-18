@@ -11,6 +11,10 @@ use std::task::{Context, Poll, Waker};
 const DEFAULT_STACK_SIZE: usize = 64 * 1024;
 const STACK_ALIGNMENT: usize = 4096;
 
+fn noop_waker() -> Waker {
+    (*Waker::noop()).clone()
+}
+
 mod context {
     use std::arch::global_asm;
     use std::cell::Cell;
@@ -303,7 +307,7 @@ mod context {
 
         #[test]
         fn current_waker_clones_active_control_waker() {
-            let waker = (*Waker::noop()).clone();
+            let waker = crate::noop_waker();
             let mut control = FiberControl::new();
             control.set_poll_waker(&waker);
 
@@ -356,7 +360,7 @@ impl<'stack> VirtualExecutor<'stack> {
     }
 
     fn current_poll_waker() -> Waker {
-        context::current_waker().unwrap_or_else(|| (*Waker::noop()).clone())
+        context::current_waker().unwrap_or_else(noop_waker)
     }
 
     fn suspend_current(&mut self) {
@@ -658,7 +662,7 @@ where
 mod tests {
     use super::*;
     use std::future::Future;
-    use std::task::{Context, Poll, Waker};
+    use std::task::{Context, Poll};
 
     fn assert_str_panic_payload(payload: PanicPayload, expected: &'static str) {
         assert_eq!(
@@ -737,7 +741,7 @@ mod tests {
     #[test]
     fn run_with_poll_waker_clears_poll_waker_during_unwind() {
         let mut run: Run<_, ()> = Run::new(|_| ());
-        let waker = (*Waker::noop()).clone();
+        let waker = noop_waker();
 
         let result = panic::catch_unwind(AssertUnwindSafe(|| {
             run.with_poll_waker(&waker, |_| panic!("callback panic"));
@@ -771,7 +775,7 @@ mod tests {
         let mut future = Box::pin(Run::new(|executor| {
             executor.block_on(std::future::pending::<()>());
         }));
-        let waker = (*Waker::noop()).clone();
+        let waker = noop_waker();
         let mut cx = Context::from_waker(&waker);
 
         assert!(matches!(future.as_mut().poll(&mut cx), Poll::Pending));
