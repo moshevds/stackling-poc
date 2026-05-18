@@ -45,7 +45,6 @@ fn run_closure_and_block_on_future_execute_on_the_polling_thread() {
 }
 
 #[test]
-#[ignore]
 fn thread_local_state_is_shared_across_run_closure_and_block_on_future() {
     EVENTS.with(|events| events.borrow_mut().clear());
 
