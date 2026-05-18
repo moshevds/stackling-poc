@@ -277,7 +277,6 @@ fn dropping_run_while_block_on_is_pending_drops_inner_future_and_stack_locals() 
 }
 
 #[test]
-#[ignore]
 fn dropping_after_partial_progress_drops_completed_and_pending_inner_futures_once() {
     let completed_inner_drops = Rc::new(Cell::new(0));
     let pending_inner_drops = Rc::new(Cell::new(0));
