@@ -447,6 +447,29 @@ struct Run<F, R> {
     _not_unpin: PhantomPinned,
 }
 
+struct PollWakerGuard {
+    control: NonNull<context::FiberControl>,
+}
+
+impl PollWakerGuard {
+    fn set(control: &mut context::FiberControl, waker: &Waker) -> Self {
+        control.set_poll_waker(waker);
+        Self {
+            control: NonNull::from(control),
+        }
+    }
+}
+
+impl Drop for PollWakerGuard {
+    fn drop(&mut self) {
+        // Safety: guards are only created while the owning `Run` is alive, and `Run` keeps
+        // its `FiberControl` in place until this guard has been dropped.
+        unsafe {
+            self.control.as_mut().clear_poll_waker();
+        }
+    }
+}
+
 type PanicPayload = Box<dyn Any + Send + 'static>;
 
 struct PanicSlot(Option<PanicPayload>);
@@ -544,10 +567,8 @@ where
 
 impl<F, R> Run<F, R> {
     fn with_poll_waker<T>(&mut self, waker: &Waker, callback: impl FnOnce(&mut Self) -> T) -> T {
-        self.control.set_poll_waker(waker);
-        let result = callback(self);
-        self.control.clear_poll_waker();
-        result
+        let _poll_waker = PollWakerGuard::set(&mut self.control, waker);
+        callback(self)
     }
 
     fn with_current_control<T>(&mut self, callback: impl FnOnce(&mut Self) -> T) -> T {
@@ -711,6 +732,19 @@ mod tests {
 
         assert!(run.control.has_completed());
         assert!(run.panic_payload.take().is_none());
+    }
+
+    #[test]
+    fn run_with_poll_waker_clears_poll_waker_during_unwind() {
+        let mut run: Run<_, ()> = Run::new(|_| ());
+        let waker = (*Waker::noop()).clone();
+
+        let result = panic::catch_unwind(AssertUnwindSafe(|| {
+            run.with_poll_waker(&waker, |_| panic!("callback panic"));
+        }));
+
+        assert!(result.is_err());
+        assert!(!run.control.has_poll_waker());
     }
 
     #[test]
