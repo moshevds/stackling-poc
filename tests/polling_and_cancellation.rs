@@ -103,7 +103,6 @@ fn inner_future_can_wake_outer_run_future_by_value() {
 }
 
 #[test]
-#[ignore]
 fn pending_inner_future_uses_latest_outer_waker_after_repoll() {
     struct WakeOnSecondPoll {
         polls: usize,
