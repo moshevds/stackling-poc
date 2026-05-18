@@ -13,16 +13,33 @@ thread_local! {
     static EVENTS: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
 }
 
-#[test]
-fn run_closure_and_block_on_future_execute_on_the_polling_thread() {
-    let polling_thread = thread::current().id();
+fn current_thread_id() -> thread::ThreadId {
+    thread::current().id()
+}
 
-    let output = drive_to_completion(stackling_poc::run(|executor| {
-        let closure_thread = thread::current().id();
-        let future_thread = executor.block_on(async { thread::current().id() });
+fn observed_run_thread_ids() -> (thread::ThreadId, thread::ThreadId) {
+    drive_to_completion(stackling_poc::run(|executor| {
+        let closure_thread = current_thread_id();
+        let future_thread = executor.block_on(async { current_thread_id() });
 
         (closure_thread, future_thread)
-    }));
+    }))
+}
+
+fn run_stays_on_current_thread() -> (bool, bool) {
+    let polling_thread = current_thread_id();
+    let (closure_thread, inner_thread) = observed_run_thread_ids();
+
+    (
+        closure_thread == polling_thread,
+        inner_thread == polling_thread,
+    )
+}
+
+#[test]
+fn run_closure_and_block_on_future_execute_on_the_polling_thread() {
+    let polling_thread = current_thread_id();
+    let output = observed_run_thread_ids();
 
     assert_eq!(output, (polling_thread, polling_thread));
 }
@@ -54,33 +71,8 @@ fn thread_local_state_is_shared_across_run_closure_and_block_on_future() {
 #[test]
 #[ignore]
 fn independent_run_futures_can_be_driven_on_separate_os_threads() {
-    let first = thread::spawn(|| {
-        let polling_thread = thread::current().id();
-
-        drive_to_completion(stackling_poc::run(move |executor| {
-            let closure_thread = thread::current().id();
-            let inner_thread = executor.block_on(async { thread::current().id() });
-
-            (
-                closure_thread == polling_thread,
-                inner_thread == polling_thread,
-            )
-        }))
-    });
-
-    let second = thread::spawn(|| {
-        let polling_thread = thread::current().id();
-
-        drive_to_completion(stackling_poc::run(move |executor| {
-            let closure_thread = thread::current().id();
-            let inner_thread = executor.block_on(async { thread::current().id() });
-
-            (
-                closure_thread == polling_thread,
-                inner_thread == polling_thread,
-            )
-        }))
-    });
+    let first = thread::spawn(run_stays_on_current_thread);
+    let second = thread::spawn(run_stays_on_current_thread);
 
     assert_eq!(first.join().expect("first thread panicked"), (true, true));
     assert_eq!(second.join().expect("second thread panicked"), (true, true));
@@ -98,7 +90,7 @@ fn all_observable_work_stays_on_polling_thread_across_suspensions() {
         type Output = ();
 
         fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-            self.seen.borrow_mut().push(thread::current().id());
+            self.seen.borrow_mut().push(current_thread_id());
 
             if self.remaining_pending_polls == 0 {
                 Poll::Ready(())
@@ -110,28 +102,28 @@ fn all_observable_work_stays_on_polling_thread_across_suspensions() {
         }
     }
 
-    let polling_thread = thread::current().id();
+    let polling_thread = current_thread_id();
     let observed_threads = Rc::new(RefCell::new(Vec::new()));
 
     let output = {
         let observed_threads = Rc::clone(&observed_threads);
 
         drive_to_completion(stackling_poc::run(move |executor| {
-            let mut run_threads = vec![thread::current().id()];
+            let mut run_threads = vec![current_thread_id()];
 
             executor.block_on(RecordPollThreads {
                 remaining_pending_polls: 2,
                 seen: Rc::clone(&observed_threads),
             });
 
-            run_threads.push(thread::current().id());
+            run_threads.push(current_thread_id());
 
             executor.block_on(RecordPollThreads {
                 remaining_pending_polls: 1,
                 seen: Rc::clone(&observed_threads),
             });
 
-            run_threads.push(thread::current().id());
+            run_threads.push(current_thread_id());
             run_threads
         }))
     };
