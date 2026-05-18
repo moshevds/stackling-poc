@@ -77,7 +77,6 @@ fn panic_from_block_on_future_can_be_caught_inside_the_run_closure() {
 }
 
 #[test]
-#[ignore]
 fn stack_locals_are_dropped_when_run_closure_panics() {
     let stack_drops = Rc::new(Cell::new(0));
 
