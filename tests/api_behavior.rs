@@ -237,7 +237,6 @@ fn completed_inner_future_is_dropped_before_block_on_returns_to_closure() {
 }
 
 #[test]
-#[ignore]
 fn successful_run_preserves_normal_drop_order_for_stack_locals_and_output() {
     let events = Rc::new(RefCell::new(Vec::new()));
 
