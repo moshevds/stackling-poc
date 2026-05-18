@@ -376,27 +376,30 @@ impl StackMemory {
             .expect("stack layout should be valid")
     }
 
-    #[cfg(test)]
+    fn base_ptr(&self) -> *mut u8 {
+        self.base.as_ptr()
+    }
+
     fn size(&self) -> usize {
         self.layout.size()
     }
 
     #[cfg(test)]
     fn base_addr(&self) -> usize {
-        self.base.as_ptr() as usize
+        self.base_ptr() as usize
     }
 
     #[cfg(test)]
     fn contains_addr(&self, addr: usize) -> bool {
         let base = self.base_addr();
-        (base..=base + self.size()).contains(&addr)
+        (base..base + self.size()).contains(&addr)
     }
 
     #[cfg(test)]
     fn enter<R>(&self, callback: impl FnOnce() -> R) -> R {
         // Safety: `base` and `size` come from the page-aligned allocation held by this value,
         // and the allocation stays alive for the duration of the stack switch.
-        unsafe { psm::on_stack(self.base.as_ptr(), self.layout.size(), callback) }
+        unsafe { psm::on_stack(self.base_ptr(), self.size(), callback) }
     }
 }
 
@@ -506,8 +509,8 @@ where
 
             unsafe {
                 self.control.start_on_stack(
-                    self.stack.base.as_ptr(),
-                    self.stack.layout.size(),
+                    self.stack.base_ptr(),
+                    self.stack.size(),
                     run_trampoline::<F, R>,
                     run,
                 );
@@ -613,6 +616,16 @@ mod tests {
             stack.contains_addr(stack_pointer),
             "stack pointer {stack_pointer:#x} outside allocated stack"
         );
+    }
+
+    #[test]
+    fn stack_memory_contains_only_allocated_address_range() {
+        let stack = StackMemory::allocate();
+        let base = stack.base_addr();
+
+        assert!(stack.contains_addr(base));
+        assert!(stack.contains_addr(base + stack.size() - 1));
+        assert!(!stack.contains_addr(base + stack.size()));
     }
 
     #[test]
