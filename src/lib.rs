@@ -501,9 +501,7 @@ where
             "stackling_poc::run polled after completion"
         );
 
-        self.control.set_waker(cx.waker());
-        self.with_current_control(|run| run.enter_or_resume_stack());
-        self.control.clear_waker();
+        self.poll_stack(cx);
         self.resume_panic_if_needed();
 
         if self.control.has_completed() {
@@ -515,6 +513,12 @@ where
         } else {
             Poll::Pending
         }
+    }
+
+    fn poll_stack(&mut self, cx: &mut Context<'_>) {
+        self.control.set_waker(cx.waker());
+        self.with_current_control(|run| run.enter_or_resume_stack());
+        self.control.clear_waker();
     }
 
     fn enter_or_resume_stack(&mut self) {
