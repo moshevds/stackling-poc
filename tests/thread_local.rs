@@ -91,7 +91,6 @@ fn independent_run_futures_can_be_driven_on_separate_os_threads() {
 }
 
 #[test]
-#[ignore]
 fn all_observable_work_stays_on_polling_thread_across_suspensions() {
     struct RecordPollThreads {
         remaining_pending_polls: usize,
