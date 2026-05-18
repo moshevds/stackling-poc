@@ -168,7 +168,6 @@ fn run_closure_is_not_restarted_after_block_on_returns_pending() {
 }
 
 #[test]
-#[ignore]
 fn virtual_stack_state_survives_multiple_pending_block_on_suspensions() {
     let progress = Rc::new(Cell::new(0));
 
