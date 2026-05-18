@@ -42,7 +42,6 @@ fn block_on_polls_pending_future_until_it_is_ready_across_outer_polls() {
 }
 
 #[test]
-#[ignore]
 fn block_on_accepts_not_unpin_futures() {
     let mut future = Box::pin(stackling_poc::run(|executor| {
         executor.block_on(NotUnpinPendingOnce::new("done"))
