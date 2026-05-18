@@ -13,9 +13,36 @@ const STACK_ALIGNMENT: usize = 4096;
 
 mod context {
     use std::arch::global_asm;
+    use std::cell::Cell;
+    use std::ptr::NonNull;
     use std::task::Waker;
 
     pub(crate) struct Cancelled;
+
+    thread_local! {
+        static CURRENT_CONTROL: Cell<*mut FiberControl> = const { Cell::new(std::ptr::null_mut()) };
+    }
+
+    pub(crate) struct CurrentControlGuard {
+        previous: *mut FiberControl,
+    }
+
+    impl Drop for CurrentControlGuard {
+        fn drop(&mut self) {
+            CURRENT_CONTROL.with(|current| current.set(self.previous));
+        }
+    }
+
+    pub(crate) fn current_control() -> Option<NonNull<FiberControl>> {
+        CURRENT_CONTROL.with(|current| NonNull::new(current.get()))
+    }
+
+    pub(crate) fn set_current_control(control: &mut FiberControl) -> CurrentControlGuard {
+        CURRENT_CONTROL.with(|current| {
+            let previous = current.replace(control);
+            CurrentControlGuard { previous }
+        })
+    }
 
     #[cfg(not(target_arch = "x86_64"))]
     compile_error!("stackling_poc currently implements context switching for x86_64 only");
@@ -244,7 +271,6 @@ mod context {
 }
 
 pub struct VirtualExecutor<'stack> {
-    control: Option<NonNull<context::FiberControl>>,
     _stack: PhantomData<&'stack mut ()>,
 }
 
@@ -252,14 +278,6 @@ impl<'stack> VirtualExecutor<'stack> {
     #[cfg(test)]
     fn new() -> Self {
         Self {
-            control: None,
-            _stack: PhantomData,
-        }
-    }
-
-    fn on_fiber(control: NonNull<context::FiberControl>) -> Self {
-        Self {
-            control: Some(control),
             _stack: PhantomData,
         }
     }
@@ -282,7 +300,7 @@ impl<'stack> VirtualExecutor<'stack> {
     where
         Fut: Future,
     {
-        match self.control {
+        match context::current_control() {
             Some(control) => {
                 let waker = unsafe { control.as_ref().outer_waker().clone() };
                 let mut cx = Context::from_waker(&waker);
@@ -296,7 +314,7 @@ impl<'stack> VirtualExecutor<'stack> {
     }
 
     fn suspend_current(&mut self) {
-        match self.control {
+        match context::current_control() {
             Some(mut control) => unsafe {
                 let control = control.as_mut();
                 control.suspend();
@@ -366,17 +384,40 @@ impl Drop for StackMemory {
     }
 }
 
+// Safety: this type owns a raw allocation and does not expose shared access to stack contents.
+unsafe impl Send for StackMemory {}
+unsafe impl Sync for StackMemory {}
+
 struct Run<F, R> {
     f: Option<F>,
     stack: StackMemory,
     control: context::FiberControl,
     output: Option<R>,
-    panic_payload: Option<PanicPayload>,
+    panic_payload: PanicSlot,
     _not_send: PhantomData<Rc<()>>,
     _not_unpin: PhantomPinned,
 }
 
 type PanicPayload = Box<dyn Any + Send + 'static>;
+
+struct PanicSlot(Option<PanicPayload>);
+
+impl PanicSlot {
+    fn empty() -> Self {
+        Self(None)
+    }
+
+    fn store(&mut self, payload: PanicPayload) {
+        self.0 = Some(payload);
+    }
+
+    fn take(&mut self) -> Option<PanicPayload> {
+        self.0.take()
+    }
+}
+
+// Safety: the payload is only accessed through `&mut Run`; `Run` remains intentionally !Sync.
+unsafe impl Sync for PanicSlot {}
 
 impl<F, R> Run<F, R>
 where
@@ -388,7 +429,7 @@ where
             stack: StackMemory::allocate(),
             control: context::FiberControl::new(),
             output: None,
-            panic_payload: None,
+            panic_payload: PanicSlot::empty(),
             _not_send: PhantomData,
             _not_unpin: PhantomPinned,
         }
@@ -402,8 +443,9 @@ where
 
     fn run_closure(&mut self) -> R {
         let f = self.take_closure();
-        let control = NonNull::from(&mut self.control);
-        let mut executor = VirtualExecutor::on_fiber(control);
+        let mut executor = VirtualExecutor {
+            _stack: PhantomData,
+        };
 
         f(&mut executor)
     }
@@ -415,6 +457,7 @@ where
         );
 
         self.control.set_waker(cx.waker());
+        let _current = context::set_current_control(&mut self.control);
         self.enter_or_resume_stack();
         self.control.clear_waker();
         self.resume_panic_if_needed();
@@ -458,7 +501,7 @@ impl<F, R> Run<F, R> {
             }
             Err(payload) if payload.is::<context::Cancelled>() => {}
             Err(payload) => {
-                self.panic_payload = Some(payload);
+                self.panic_payload.store(payload);
             }
         }
 
@@ -476,6 +519,7 @@ impl<F, R> Drop for Run<F, R> {
     fn drop(&mut self) {
         if self.control.has_live_stack() {
             self.control.request_cancel();
+            let _current = context::set_current_control(&mut self.control);
 
             unsafe {
                 self.control.resume();
