@@ -1,4 +1,5 @@
 use std::alloc::{alloc, dealloc, handle_alloc_error, Layout};
+use std::any::Any;
 use std::future::Future;
 use std::marker::{PhantomData, PhantomPinned};
 use std::panic::{self, AssertUnwindSafe};
@@ -222,6 +223,23 @@ mod context {
             assert_eq!(offset_of!(RawContext, r15), 48);
             assert_eq!(size_of::<RawContext>(), 56);
         }
+
+        #[test]
+        fn fiber_control_live_stack_state_tracks_cancel_and_completion() {
+            let mut control = FiberControl::new();
+            assert!(!control.has_live_stack());
+            assert!(!control.is_cancelling());
+
+            control.started = true;
+            assert!(control.has_live_stack());
+
+            control.request_cancel();
+            assert!(control.is_cancelling());
+
+            control.mark_completed();
+            assert!(!control.has_live_stack());
+            assert!(!control.is_cancelling());
+        }
     }
 }
 
@@ -353,10 +371,12 @@ struct Run<F, R> {
     stack: StackMemory,
     control: context::FiberControl,
     output: Option<R>,
-    panic_payload: Option<Box<dyn std::any::Any + Send + 'static>>,
+    panic_payload: Option<PanicPayload>,
     _not_send: PhantomData<Rc<()>>,
     _not_unpin: PhantomPinned,
 }
+
+type PanicPayload = Box<dyn Any + Send + 'static>;
 
 impl<F, R> Run<F, R>
 where
@@ -395,7 +415,22 @@ where
         );
 
         self.control.set_waker(cx.waker());
+        self.enter_or_resume_stack();
+        self.control.clear_waker();
+        self.resume_panic_if_needed();
 
+        if self.control.has_completed() {
+            Poll::Ready(
+                self.output
+                    .take()
+                    .expect("completed stackling_poc::run missing output"),
+            )
+        } else {
+            Poll::Pending
+        }
+    }
+
+    fn enter_or_resume_stack(&mut self) {
         if self.control.has_started() {
             unsafe {
                 self.control.resume();
@@ -412,23 +447,24 @@ where
                 );
             }
         }
-
-        self.control.clear_waker();
-        self.resume_panic_if_needed();
-
-        if self.control.has_completed() {
-            Poll::Ready(
-                self.output
-                    .take()
-                    .expect("completed stackling_poc::run missing output"),
-            )
-        } else {
-            Poll::Pending
-        }
     }
 }
 
 impl<F, R> Run<F, R> {
+    fn finish_from_stack(&mut self, result: Result<R, PanicPayload>) {
+        match result {
+            Ok(output) => {
+                self.output = Some(output);
+            }
+            Err(payload) if payload.is::<context::Cancelled>() => {}
+            Err(payload) => {
+                self.panic_payload = Some(payload);
+            }
+        }
+
+        self.control.mark_completed();
+    }
+
     fn resume_panic_if_needed(&mut self) {
         if let Some(payload) = self.panic_payload.take() {
             panic::resume_unwind(payload);
@@ -456,19 +492,8 @@ where
 {
     let run = unsafe { &mut *run.cast::<Run<F, R>>() };
 
-    match panic::catch_unwind(AssertUnwindSafe(|| run.run_closure())) {
-        Ok(output) => {
-            run.output = Some(output);
-            run.control.mark_completed();
-        }
-        Err(payload) if payload.is::<context::Cancelled>() => {
-            run.control.mark_completed();
-        }
-        Err(payload) => {
-            run.panic_payload = Some(payload);
-            run.control.mark_completed();
-        }
-    }
+    let result = panic::catch_unwind(AssertUnwindSafe(|| run.run_closure()));
+    run.finish_from_stack(result);
 
     unsafe {
         run.control.suspend();
