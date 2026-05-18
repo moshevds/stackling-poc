@@ -147,7 +147,6 @@ fn block_on_does_not_require_send_or_static_futures() {
 }
 
 #[test]
-#[ignore]
 fn nested_run_future_can_be_driven_by_block_on() {
     let output = drive_to_completion(stackling_poc::run(|outer| {
         let inner = outer.block_on(stackling_poc::run(|inner| {
