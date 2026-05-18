@@ -210,7 +210,6 @@ fn panic_from_nested_run_propagates_original_payload() {
 }
 
 #[test]
-#[ignore]
 fn catching_nested_run_panic_inside_outer_run_can_continue() {
     let output = drive_to_completion(stackling_poc::run(|outer| {
         let result = catch_panic(|| {
