@@ -203,7 +203,6 @@ fn virtual_stack_state_survives_multiple_pending_block_on_suspensions() {
 }
 
 #[test]
-#[ignore]
 fn independent_run_futures_can_be_interleaved_on_the_same_thread() {
     let first_progress = Rc::new(Cell::new(0));
     let second_progress = Rc::new(Cell::new(0));
