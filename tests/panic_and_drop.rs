@@ -61,7 +61,6 @@ fn panic_from_block_on_future_propagates_original_payload() {
 }
 
 #[test]
-#[ignore]
 fn panic_from_block_on_future_can_be_caught_inside_the_run_closure() {
     let output = drive_to_completion(stackling_poc::run(|executor| {
         let result = panic::catch_unwind(AssertUnwindSafe(|| {
