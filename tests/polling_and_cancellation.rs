@@ -78,6 +78,7 @@ fn inner_future_can_wake_outer_run_future_by_value() {
     impl Future for WakeByValueOnce {
         type Output = ();
 
+        #[allow(clippy::waker_clone_wake)]
         fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
             if self.yielded {
                 Poll::Ready(())
