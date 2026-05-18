@@ -70,7 +70,6 @@ fn waker_used_by_inner_future_wakes_the_outer_run_future() {
 }
 
 #[test]
-#[ignore]
 fn inner_future_can_wake_outer_run_future_by_value() {
     struct WakeByValueOnce {
         yielded: bool,
