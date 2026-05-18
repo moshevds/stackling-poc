@@ -639,6 +639,15 @@ mod tests {
     use std::future::Future;
     use std::task::{Context, Poll, Waker};
 
+    fn assert_str_panic_payload(payload: PanicPayload, expected: &'static str) {
+        assert_eq!(
+            *payload
+                .downcast::<&'static str>()
+                .expect("wrong panic payload type"),
+            expected
+        );
+    }
+
     #[test]
     fn stack_memory_allocation_uses_configured_size_and_alignment() {
         let stack = StackMemory::allocate();
@@ -677,12 +686,7 @@ mod tests {
         slot.store(Box::new("panic payload"));
 
         let payload = slot.take().expect("missing panic payload");
-        assert_eq!(
-            *payload
-                .downcast::<&'static str>()
-                .expect("wrong panic payload type"),
-            "panic payload"
-        );
+        assert_str_panic_payload(payload, "panic payload");
         assert!(slot.take().is_none());
     }
 
@@ -696,12 +700,7 @@ mod tests {
         }));
 
         let payload = result.expect_err("stored panic should resume");
-        assert_eq!(
-            *payload
-                .downcast::<&'static str>()
-                .expect("wrong panic payload type"),
-            "stored panic"
-        );
+        assert_str_panic_payload(payload, "stored panic");
         assert!(run.panic_payload.take().is_none());
     }
 
