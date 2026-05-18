@@ -26,6 +26,10 @@ fn assert_panicked<T>(result: std::thread::Result<T>) {
     assert!(result.is_err());
 }
 
+fn catch_panic<T>(callback: impl FnOnce() -> T) -> std::thread::Result<T> {
+    panic::catch_unwind(AssertUnwindSafe(callback))
+}
+
 struct PanicOnPoll {
     marker: &'static str,
 }
@@ -40,11 +44,11 @@ impl Future for PanicOnPoll {
 
 #[test]
 fn panic_from_run_closure_propagates_original_payload() {
-    let result = panic::catch_unwind(AssertUnwindSafe(|| {
+    let result = catch_panic(|| {
         drive_to_completion(stackling_poc::run(|_| -> usize {
             panic::panic_any(PanicMarker("closure panic"));
         }))
-    }));
+    });
 
     let payload = result.expect_err("run future should panic");
     assert_panic_marker(payload, "closure panic");
@@ -52,13 +56,13 @@ fn panic_from_run_closure_propagates_original_payload() {
 
 #[test]
 fn panic_from_block_on_future_propagates_original_payload() {
-    let result = panic::catch_unwind(AssertUnwindSafe(|| {
+    let result = catch_panic(|| {
         drive_to_completion(stackling_poc::run(|executor| {
             executor.block_on(PanicOnPoll {
                 marker: "inner future panic",
             });
         }))
-    }));
+    });
 
     let payload = result.expect_err("run future should panic");
     assert_panic_marker(payload, "inner future panic");
@@ -67,11 +71,11 @@ fn panic_from_block_on_future_propagates_original_payload() {
 #[test]
 fn panic_from_block_on_future_can_be_caught_inside_the_run_closure() {
     let output = drive_to_completion(stackling_poc::run(|executor| {
-        let result = panic::catch_unwind(AssertUnwindSafe(|| {
+        let result = catch_panic(|| {
             executor.block_on(PanicOnPoll {
                 marker: "caught inner panic",
             });
-        }));
+        });
 
         assert_panicked(result);
         99
@@ -86,12 +90,12 @@ fn stack_locals_are_dropped_when_run_closure_panics() {
 
     let result = {
         let stack_drops = Rc::clone(&stack_drops);
-        panic::catch_unwind(AssertUnwindSafe(|| {
+        catch_panic(|| {
             drive_to_completion(stackling_poc::run(move |_| -> () {
                 let _guard = support::DropCounter::new(stack_drops);
                 panic::panic_any(PanicMarker("drop stack local"));
             }))
-        }))
+        })
     };
 
     assert_panicked(result);
@@ -118,14 +122,14 @@ fn stack_locals_and_inner_future_are_dropped_when_block_on_future_panics() {
     let result = {
         let inner_drops = Rc::clone(&inner_drops);
         let stack_drops = Rc::clone(&stack_drops);
-        panic::catch_unwind(AssertUnwindSafe(|| {
+        catch_panic(|| {
             drive_to_completion(stackling_poc::run(move |executor| {
                 let _stack_guard = support::DropCounter::new(stack_drops);
                 executor.block_on(PanickingFuture {
                     _drop_guard: support::DropCounter::new(inner_drops),
                 });
             }))
-        }))
+        })
     };
 
     assert_panicked(result);
@@ -136,11 +140,11 @@ fn stack_locals_and_inner_future_are_dropped_when_block_on_future_panics() {
 #[test]
 fn executor_can_be_reused_after_catching_block_on_panic() {
     let output = drive_to_completion(stackling_poc::run(|executor| {
-        let result = panic::catch_unwind(AssertUnwindSafe(|| {
+        let result = catch_panic(|| {
             executor.block_on(PanicOnPoll {
                 marker: "caught direct panic",
             });
-        }));
+        });
 
         assert_panicked(result);
 
@@ -159,7 +163,7 @@ fn stack_locals_are_dropped_when_run_closure_panics_after_suspension() {
         let progress = Rc::clone(&progress);
         let stack_drops = Rc::clone(&stack_drops);
 
-        panic::catch_unwind(AssertUnwindSafe(|| {
+        catch_panic(|| {
             let progress_for_closure = Rc::clone(&progress);
             let stack_drops_for_closure = Rc::clone(&stack_drops);
 
@@ -180,7 +184,7 @@ fn stack_locals_are_dropped_when_run_closure_panics_after_suspension() {
             assert_eq!(progress.get(), 1);
 
             let _ = future.as_mut().poll(&mut cx);
-        }))
+        })
     };
 
     let payload = result.expect_err("run future should panic after suspension");
@@ -191,7 +195,7 @@ fn stack_locals_are_dropped_when_run_closure_panics_after_suspension() {
 
 #[test]
 fn panic_from_nested_run_propagates_original_payload() {
-    let result = panic::catch_unwind(AssertUnwindSafe(|| {
+    let result = catch_panic(|| {
         drive_to_completion(stackling_poc::run(|outer| {
             outer.block_on(stackling_poc::run(|inner| {
                 inner.block_on(async {
@@ -199,7 +203,7 @@ fn panic_from_nested_run_propagates_original_payload() {
                 });
             }));
         }))
-    }));
+    });
 
     let payload = result.expect_err("nested run should panic");
     assert_panic_marker(payload, "nested panic");
@@ -209,13 +213,13 @@ fn panic_from_nested_run_propagates_original_payload() {
 #[ignore]
 fn catching_nested_run_panic_inside_outer_run_can_continue() {
     let output = drive_to_completion(stackling_poc::run(|outer| {
-        let result = panic::catch_unwind(AssertUnwindSafe(|| {
+        let result = catch_panic(|| {
             outer.block_on(stackling_poc::run(|inner| {
                 inner.block_on(PanicOnPoll {
                     marker: "caught nested panic",
                 });
             }));
-        }));
+        });
 
         assert_panicked(result);
         outer.block_on(async { 44 })
