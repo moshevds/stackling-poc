@@ -434,7 +434,7 @@ unsafe impl Send for StackMemory {}
 unsafe impl Sync for StackMemory {}
 
 struct Run<F, R> {
-    f: Option<F>,
+    closure: Option<F>,
     stack: StackMemory,
     control: context::FiberControl,
     output: Option<R>,
@@ -468,9 +468,9 @@ impl<F, R> Run<F, R>
 where
     F: for<'stack> FnOnce(&'stack mut VirtualExecutor<'stack>) -> R,
 {
-    fn new(f: F) -> Self {
+    fn new(closure: F) -> Self {
         Self {
-            f: Some(f),
+            closure: Some(closure),
             stack: StackMemory::allocate(),
             control: context::FiberControl::new(),
             output: None,
@@ -481,7 +481,7 @@ where
     }
 
     fn take_closure(&mut self) -> F {
-        self.f
+        self.closure
             .take()
             .expect("stackling_poc::run polled after completion")
     }
