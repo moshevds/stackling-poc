@@ -463,6 +463,12 @@ impl PanicSlot {
     fn take(&mut self) -> Option<PanicPayload> {
         self.0.take()
     }
+
+    fn resume_unwind_if_any(&mut self) {
+        if let Some(payload) = self.take() {
+            panic::resume_unwind(payload);
+        }
+    }
 }
 
 // Safety: the payload is only accessed through `&mut Run`; `Run` remains intentionally !Sync.
@@ -572,9 +578,7 @@ impl<F, R> Run<F, R> {
     }
 
     fn resume_panic_if_needed(&mut self) {
-        if let Some(payload) = self.panic_payload.take() {
-            panic::resume_unwind(payload);
-        }
+        self.panic_payload.resume_unwind_if_any();
     }
 
     fn cancel_live_stack(&mut self) {
