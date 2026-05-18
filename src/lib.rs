@@ -38,7 +38,7 @@ mod context {
     }
 
     pub(crate) fn current_waker() -> Option<Waker> {
-        current_control().map(|control| unsafe { control.as_ref().outer_waker().clone() })
+        current_control().map(|control| unsafe { control.as_ref().poll_waker().clone() })
     }
 
     pub(crate) fn set_current_control(control: &mut FiberControl) -> CurrentControlGuard {
@@ -154,7 +154,7 @@ mod context {
     pub(crate) struct FiberControl {
         caller: RawContext,
         fiber: RawContext,
-        waker: Option<Waker>,
+        poll_waker: Option<Waker>,
         started: bool,
         completed: bool,
         cancelling: bool,
@@ -165,7 +165,7 @@ mod context {
             Self {
                 caller: RawContext::empty(),
                 fiber: RawContext::empty(),
-                waker: None,
+                poll_waker: None,
                 started: false,
                 completed: false,
                 cancelling: false,
@@ -198,20 +198,20 @@ mod context {
         }
 
         #[cfg(test)]
-        pub(crate) fn has_waker(&self) -> bool {
-            self.waker.is_some()
+        pub(crate) fn has_poll_waker(&self) -> bool {
+            self.poll_waker.is_some()
         }
 
-        pub(crate) fn set_waker(&mut self, waker: &Waker) {
-            self.waker = Some(waker.clone());
+        pub(crate) fn set_poll_waker(&mut self, waker: &Waker) {
+            self.poll_waker = Some(waker.clone());
         }
 
-        pub(crate) fn clear_waker(&mut self) {
-            self.waker = None;
+        pub(crate) fn clear_poll_waker(&mut self) {
+            self.poll_waker = None;
         }
 
-        pub(crate) fn outer_waker(&self) -> &Waker {
-            self.waker
+        pub(crate) fn poll_waker(&self) -> &Waker {
+            self.poll_waker
                 .as_ref()
                 .expect("VirtualExecutor::block_on called outside an active poll")
         }
@@ -305,7 +305,7 @@ mod context {
         fn current_waker_clones_active_control_waker() {
             let waker = (*Waker::noop()).clone();
             let mut control = FiberControl::new();
-            control.set_waker(&waker);
+            control.set_poll_waker(&waker);
 
             assert!(current_waker().is_none());
 
@@ -511,7 +511,7 @@ where
     }
 
     fn poll_stack(&mut self, cx: &mut Context<'_>) {
-        self.with_outer_waker(cx.waker(), |run| {
+        self.with_poll_waker(cx.waker(), |run| {
             run.with_current_control(|run| run.enter_or_resume_stack())
         });
     }
@@ -537,10 +537,10 @@ where
 }
 
 impl<F, R> Run<F, R> {
-    fn with_outer_waker<T>(&mut self, waker: &Waker, callback: impl FnOnce(&mut Self) -> T) -> T {
-        self.control.set_waker(waker);
+    fn with_poll_waker<T>(&mut self, waker: &Waker, callback: impl FnOnce(&mut Self) -> T) -> T {
+        self.control.set_poll_waker(waker);
         let result = callback(self);
-        self.control.clear_waker();
+        self.control.clear_poll_waker();
         result
     }
 
@@ -682,7 +682,7 @@ mod tests {
     }
 
     #[test]
-    fn run_poll_clears_outer_waker_after_pending_stack_suspends() {
+    fn run_poll_clears_poll_waker_after_pending_stack_suspends() {
         let mut future = Box::pin(Run::new(|executor| {
             executor.block_on(std::future::pending::<()>());
         }));
@@ -692,6 +692,6 @@ mod tests {
         assert!(matches!(future.as_mut().poll(&mut cx), Poll::Pending));
 
         let run = unsafe { future.as_mut().get_unchecked_mut() };
-        assert!(!run.control.has_waker());
+        assert!(!run.control.has_poll_waker());
     }
 }
