@@ -683,6 +683,25 @@ mod tests {
     }
 
     #[test]
+    fn run_resumes_stored_panic_payload_once() {
+        let mut run: Run<_, ()> = Run::new(|_| ());
+        run.finish_from_stack(Err(Box::new("stored panic") as PanicPayload));
+
+        let result = panic::catch_unwind(AssertUnwindSafe(|| {
+            run.resume_panic_if_needed();
+        }));
+
+        let payload = result.expect_err("stored panic should resume");
+        assert_eq!(
+            *payload
+                .downcast::<&'static str>()
+                .expect("wrong panic payload type"),
+            "stored panic"
+        );
+        assert!(run.panic_payload.take().is_none());
+    }
+
+    #[test]
     fn block_on_polls_ready_future_to_completion() {
         let mut executor = VirtualExecutor::new();
 
