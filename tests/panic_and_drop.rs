@@ -22,6 +22,10 @@ fn assert_panic_marker(payload: Box<dyn Any + Send>, marker: &'static str) {
     );
 }
 
+fn assert_panicked<T>(result: std::thread::Result<T>) {
+    assert!(result.is_err());
+}
+
 struct PanicOnPoll {
     marker: &'static str,
 }
@@ -69,7 +73,7 @@ fn panic_from_block_on_future_can_be_caught_inside_the_run_closure() {
             });
         }));
 
-        assert!(result.is_err());
+        assert_panicked(result);
         99
     }));
 
@@ -90,7 +94,7 @@ fn stack_locals_are_dropped_when_run_closure_panics() {
         }))
     };
 
-    assert!(result.is_err());
+    assert_panicked(result);
     assert_eq!(stack_drops.get(), 1);
 }
 
@@ -124,7 +128,7 @@ fn stack_locals_and_inner_future_are_dropped_when_block_on_future_panics() {
         }))
     };
 
-    assert!(result.is_err());
+    assert_panicked(result);
     assert_eq!(inner_drops.get(), 1);
     assert_eq!(stack_drops.get(), 1);
 }
@@ -138,7 +142,7 @@ fn executor_can_be_reused_after_catching_block_on_panic() {
             });
         }));
 
-        assert!(result.is_err());
+        assert_panicked(result);
 
         executor.block_on(async { 123 })
     }));
@@ -214,7 +218,7 @@ fn catching_nested_run_panic_inside_outer_run_can_continue() {
             }));
         }));
 
-        assert!(result.is_err());
+        assert_panicked(result);
         outer.block_on(async { 44 })
     }));
 
