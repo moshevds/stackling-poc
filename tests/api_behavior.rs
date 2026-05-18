@@ -128,7 +128,6 @@ fn block_on_allows_futures_that_borrow_virtual_stack_locals() {
 }
 
 #[test]
-#[ignore]
 fn block_on_does_not_require_send_or_static_futures() {
     let output = drive_to_completion(stackling_poc::run(|executor| {
         let value = Rc::new(RefCell::new(10));
