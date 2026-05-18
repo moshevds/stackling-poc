@@ -576,16 +576,19 @@ impl<F, R> Run<F, R> {
             panic::resume_unwind(payload);
         }
     }
+
+    fn cancel_live_stack(&mut self) {
+        self.control.request_cancel();
+        self.with_current_control(|run| unsafe {
+            run.control.resume();
+        });
+    }
 }
 
 impl<F, R> Drop for Run<F, R> {
     fn drop(&mut self) {
         if self.control.has_live_stack() {
-            self.control.request_cancel();
-            self.with_current_control(|run| unsafe {
-                run.control.resume();
-            });
-
+            self.cancel_live_stack();
             self.resume_panic_if_needed();
         }
     }
