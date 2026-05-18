@@ -142,7 +142,6 @@ fn pending_inner_future_uses_latest_outer_waker_after_repoll() {
 }
 
 #[test]
-#[ignore]
 fn run_closure_is_not_restarted_after_block_on_returns_pending() {
     let calls = Rc::new(Cell::new(0));
 
