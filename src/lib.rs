@@ -1,6 +1,7 @@
 use std::alloc::{alloc, dealloc, handle_alloc_error, Layout};
 use std::future::Future;
 use std::marker::{PhantomData, PhantomPinned};
+use std::panic::{self, AssertUnwindSafe};
 use std::pin::Pin;
 use std::ptr::NonNull;
 use std::rc::Rc;
@@ -12,6 +13,8 @@ const STACK_ALIGNMENT: usize = 4096;
 mod context {
     use std::arch::global_asm;
     use std::task::Waker;
+
+    pub(crate) struct Cancelled;
 
     #[cfg(not(target_arch = "x86_64"))]
     compile_error!("stackling_poc currently implements context switching for x86_64 only");
@@ -122,6 +125,7 @@ mod context {
         waker: Option<Waker>,
         started: bool,
         completed: bool,
+        cancelling: bool,
     }
 
     impl FiberControl {
@@ -132,6 +136,7 @@ mod context {
                 waker: None,
                 started: false,
                 completed: false,
+                cancelling: false,
             }
         }
 
@@ -143,8 +148,21 @@ mod context {
             self.completed
         }
 
+        pub(crate) fn has_live_stack(&self) -> bool {
+            self.started && !self.completed
+        }
+
         pub(crate) fn mark_completed(&mut self) {
             self.completed = true;
+            self.cancelling = false;
+        }
+
+        pub(crate) fn request_cancel(&mut self) {
+            self.cancelling = true;
+        }
+
+        pub(crate) fn is_cancelling(&self) -> bool {
+            self.cancelling
         }
 
         pub(crate) fn set_waker(&mut self, waker: &Waker) {
@@ -262,7 +280,12 @@ impl<'stack> VirtualExecutor<'stack> {
     fn suspend_current(&mut self) {
         match self.control {
             Some(mut control) => unsafe {
-                control.as_mut().suspend();
+                let control = control.as_mut();
+                control.suspend();
+
+                if control.is_cancelling() {
+                    panic::panic_any(context::Cancelled);
+                }
             },
             None => {
                 panic!("VirtualExecutor::block_on cannot suspend without stackling_poc::run");
@@ -330,6 +353,7 @@ struct Run<F, R> {
     stack: StackMemory,
     control: context::FiberControl,
     output: Option<R>,
+    panic_payload: Option<Box<dyn std::any::Any + Send + 'static>>,
     _not_send: PhantomData<Rc<()>>,
     _not_unpin: PhantomPinned,
 }
@@ -344,6 +368,7 @@ where
             stack: StackMemory::allocate(),
             control: context::FiberControl::new(),
             output: None,
+            panic_payload: None,
             _not_send: PhantomData,
             _not_unpin: PhantomPinned,
         }
@@ -389,6 +414,7 @@ where
         }
 
         self.control.clear_waker();
+        self.resume_panic_if_needed();
 
         if self.control.has_completed() {
             Poll::Ready(
@@ -402,15 +428,47 @@ where
     }
 }
 
+impl<F, R> Run<F, R> {
+    fn resume_panic_if_needed(&mut self) {
+        if let Some(payload) = self.panic_payload.take() {
+            panic::resume_unwind(payload);
+        }
+    }
+}
+
+impl<F, R> Drop for Run<F, R> {
+    fn drop(&mut self) {
+        if self.control.has_live_stack() {
+            self.control.request_cancel();
+
+            unsafe {
+                self.control.resume();
+            }
+
+            self.resume_panic_if_needed();
+        }
+    }
+}
+
 unsafe extern "C" fn run_trampoline<F, R>(run: *mut ()) -> !
 where
     F: for<'stack> FnOnce(&'stack mut VirtualExecutor<'stack>) -> R,
 {
     let run = unsafe { &mut *run.cast::<Run<F, R>>() };
 
-    let output = run.run_closure();
-    run.output = Some(output);
-    run.control.mark_completed();
+    match panic::catch_unwind(AssertUnwindSafe(|| run.run_closure())) {
+        Ok(output) => {
+            run.output = Some(output);
+            run.control.mark_completed();
+        }
+        Err(payload) if payload.is::<context::Cancelled>() => {
+            run.control.mark_completed();
+        }
+        Err(payload) => {
+            run.panic_payload = Some(payload);
+            run.control.mark_completed();
+        }
+    }
 
     unsafe {
         run.control.suspend();

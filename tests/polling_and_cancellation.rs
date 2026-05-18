@@ -255,7 +255,6 @@ fn independent_run_futures_can_be_interleaved_on_the_same_thread() {
 }
 
 #[test]
-#[ignore]
 fn dropping_run_while_block_on_is_pending_drops_inner_future_and_stack_locals() {
     let inner_polled = Rc::new(Cell::new(0));
     let inner_drops = Rc::new(Cell::new(0));
