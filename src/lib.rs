@@ -487,12 +487,12 @@ where
     }
 
     fn run_closure(&mut self) -> R {
-        let f = self.take_closure();
+        let closure = self.take_closure();
         let mut executor = VirtualExecutor {
             _stack: PhantomData,
         };
 
-        f(&mut executor)
+        closure(&mut executor)
     }
 
     fn poll_run(&mut self, cx: &mut Context<'_>) -> Poll<R> {
