@@ -111,7 +111,6 @@ fn sequential_block_on_calls_resume_the_same_stack_state() {
 }
 
 #[test]
-#[ignore]
 fn block_on_allows_futures_that_borrow_virtual_stack_locals() {
     let output = drive_to_completion(stackling_poc::run(|executor| {
         let mut text = String::from("outer");
