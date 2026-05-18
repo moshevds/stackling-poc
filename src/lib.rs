@@ -501,15 +501,8 @@ where
         self.poll_stack(cx);
         self.resume_panic_if_needed();
 
-        if self.control.has_completed() {
-            Poll::Ready(
-                self.output
-                    .take()
-                    .expect("completed stackling_poc::run missing output"),
-            )
-        } else {
-            Poll::Pending
-        }
+        self.take_completed_output()
+            .map_or(Poll::Pending, Poll::Ready)
     }
 
     fn poll_stack(&mut self, cx: &mut Context<'_>) {
@@ -556,6 +549,14 @@ impl<F, R> Run<F, R> {
         }
 
         self.control.mark_completed();
+    }
+
+    fn take_completed_output(&mut self) -> Option<R> {
+        self.control.has_completed().then(|| {
+            self.output
+                .take()
+                .expect("completed stackling_poc::run missing output")
+        })
     }
 
     fn resume_panic_if_needed(&mut self) {
@@ -654,5 +655,15 @@ mod tests {
         let output = executor.block_on(async { 123 });
 
         assert_eq!(output, 123);
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "VirtualExecutor::block_on cannot suspend without stackling_poc::run"
+    )]
+    fn block_on_pending_future_without_run_panics() {
+        let mut executor = VirtualExecutor::new();
+
+        executor.block_on(std::future::pending::<()>());
     }
 }
