@@ -1,5 +1,6 @@
 mod support;
 
+use std::any::Any;
 use std::cell::Cell;
 use std::future::Future;
 use std::panic::{self, AssertUnwindSafe};
@@ -11,6 +12,15 @@ use support::drive_to_completion;
 
 #[derive(Debug, PartialEq)]
 struct PanicMarker(&'static str);
+
+fn assert_panic_marker(payload: Box<dyn Any + Send>, marker: &'static str) {
+    assert_eq!(
+        *payload
+            .downcast::<PanicMarker>()
+            .expect("wrong panic payload"),
+        PanicMarker(marker)
+    );
+}
 
 struct PanicOnPoll {
     marker: &'static str,
@@ -33,12 +43,7 @@ fn panic_from_run_closure_propagates_original_payload() {
     }));
 
     let payload = result.expect_err("run future should panic");
-    assert_eq!(
-        *payload
-            .downcast::<PanicMarker>()
-            .expect("wrong panic payload"),
-        PanicMarker("closure panic")
-    );
+    assert_panic_marker(payload, "closure panic");
 }
 
 #[test]
@@ -52,12 +57,7 @@ fn panic_from_block_on_future_propagates_original_payload() {
     }));
 
     let payload = result.expect_err("run future should panic");
-    assert_eq!(
-        *payload
-            .downcast::<PanicMarker>()
-            .expect("wrong panic payload"),
-        PanicMarker("inner future panic")
-    );
+    assert_panic_marker(payload, "inner future panic");
 }
 
 #[test]
@@ -183,12 +183,7 @@ fn stack_locals_are_dropped_when_run_closure_panics_after_suspension() {
     };
 
     let payload = result.expect_err("run future should panic after suspension");
-    assert_eq!(
-        *payload
-            .downcast::<PanicMarker>()
-            .expect("wrong panic payload"),
-        PanicMarker("panic after suspension")
-    );
+    assert_panic_marker(payload, "panic after suspension");
     assert_eq!(progress.get(), 2);
     assert_eq!(stack_drops.get(), 1);
 }
@@ -207,12 +202,7 @@ fn panic_from_nested_run_propagates_original_payload() {
     }));
 
     let payload = result.expect_err("nested run should panic");
-    assert_eq!(
-        *payload
-            .downcast::<PanicMarker>()
-            .expect("wrong panic payload"),
-        PanicMarker("nested panic")
-    );
+    assert_panic_marker(payload, "nested panic");
 }
 
 #[test]
