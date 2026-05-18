@@ -190,7 +190,6 @@ fn stack_locals_are_dropped_when_run_closure_panics_after_suspension() {
 }
 
 #[test]
-#[ignore]
 fn panic_from_nested_run_propagates_original_payload() {
     let result = panic::catch_unwind(AssertUnwindSafe(|| {
         drive_to_completion(stackling_poc::run(|outer| {
