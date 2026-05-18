@@ -702,6 +702,15 @@ mod tests {
     }
 
     #[test]
+    fn run_finishes_cancelled_stack_without_storing_panic() {
+        let mut run: Run<_, ()> = Run::new(|_| ());
+        run.finish_from_stack(Err(Box::new(context::Cancelled) as PanicPayload));
+
+        assert!(run.control.has_completed());
+        assert!(run.panic_payload.take().is_none());
+    }
+
+    #[test]
     fn block_on_polls_ready_future_to_completion() {
         let mut executor = VirtualExecutor::new();
 
