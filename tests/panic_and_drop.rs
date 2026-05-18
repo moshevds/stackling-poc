@@ -130,7 +130,6 @@ fn stack_locals_and_inner_future_are_dropped_when_block_on_future_panics() {
 }
 
 #[test]
-#[ignore]
 fn executor_can_be_reused_after_catching_block_on_panic() {
     let output = drive_to_completion(stackling_poc::run(|executor| {
         let result = panic::catch_unwind(AssertUnwindSafe(|| {
