@@ -161,7 +161,6 @@ fn nested_run_future_can_be_driven_by_block_on() {
 }
 
 #[test]
-#[ignore]
 fn captures_stack_locals_inner_futures_and_outputs_drop_exactly_once_on_success() {
     let capture_drops = Rc::new(Cell::new(0));
     let stack_drops = Rc::new(Cell::new(0));
