@@ -95,7 +95,6 @@ fn stack_locals_are_dropped_when_run_closure_panics() {
 }
 
 #[test]
-#[ignore]
 fn stack_locals_and_inner_future_are_dropped_when_block_on_future_panics() {
     struct PanickingFuture {
         _drop_guard: support::DropCounter,
