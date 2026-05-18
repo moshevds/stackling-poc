@@ -333,14 +333,14 @@ impl<'stack> VirtualExecutor<'stack> {
         let mut future = std::pin::pin!(future);
 
         loop {
-            match self.poll_once(future.as_mut()) {
+            match Self::poll_once(future.as_mut()) {
                 Poll::Ready(output) => return output,
                 Poll::Pending => self.suspend_current(),
             }
         }
     }
 
-    fn poll_once<Fut>(&self, mut future: Pin<&mut Fut>) -> Poll<Fut::Output>
+    fn poll_once<Fut>(mut future: Pin<&mut Fut>) -> Poll<Fut::Output>
     where
         Fut: Future,
     {
